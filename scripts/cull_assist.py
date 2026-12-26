@@ -48,7 +48,7 @@ MEDIA_EXT = RAW_EXT | IMG_EXT
 T = dict(blur=0.002, soft=0.005, peak_blur=0.008, peak_soft=0.014, motion_aniso=0.72, noise=0.035, finger=0.06,
          blown=0.06, clipped=0.25, under_mean=0.20, under_p999=0.65, over_mean=0.78, over_p1=0.25,
          tilt_min=0.8, tilt_max=8.0, haze_dark=0.38, haze_contrast=0.11,
-         ear_closed_abs=0.08, ear_closed_rel=0.45, ear_half_rel=0.65, blink_closed=0.55, blink_half=0.35,
+         ear_closed_abs=0.08, ear_closed_rel=0.45, ear_half_rel=0.65, blink_closed=0.55, blink_half=0.35, ear_shut=0.10,
          yaw_away=0.65, yaw_eyes=0.7,
          eye_blur=0.20, eye_soft=0.32,   # eye sharpness at full resolution (iris located), calibrated on the D: batch
          face_min=0.04, focus_ratio=0.06, doc_sat=0.10, bw_sat=0.025, entropy_accident=3.0,
@@ -681,10 +681,10 @@ def classify(it, args):
         b = f.get("blink")
         if b is None or abs(f.get("yaw", 0)) > T["yaw_eyes"]:
             continue
-        if b > T["blink_closed"]:
-            fl.append("EYES_CLOSED")
+        if b > T["blink_closed"] or (b > T["blink_half"] and f.get("ear_max", 1) < T["ear_shut"]):
+            fl.append("EYES_CLOSED")                # on shut eyes the score can stay middling: the gap settles it
             break
-        if b > T["blink_half"]:
+        if b > T["blink_half"] and not {"BLUR", "FOCUS_BEHIND"} & set(fl):   # a blurred face has no readable eyelids
             fl.append("EYES_HALF")
             break
     if main and main["cut"] and main["size"] > 0.08:
