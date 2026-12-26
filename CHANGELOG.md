@@ -1,5 +1,7 @@
 # Changes
 
+- **0.20.2** **Fixed:** with the newer face model, shut eyes are marked closed again, not half closed, and an
+  out-of-focus face is no longer marked half closed. Both face models now give the same result on the test pictures.
 - **0.20.1** **Fixed:** setup works again: it asked for a MediaPipe version that is no longer published (0.10.14, now 0.10.15).
 - **0.20.0** Asks first, aims for a number, marks discards for other apps.
   **Added:** Claude asks once before copying any photo into its workspace, and the scan refuses until the
