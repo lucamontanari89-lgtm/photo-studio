@@ -1,5 +1,6 @@
 # Changes
 
+- **0.20.1** **Fixed:** setup works again: it asked for a MediaPipe version that is no longer published (0.10.14, now 0.10.15).
 - **0.20.0** Asks first, aims for a number, marks discards for other apps.
   **Added:** Claude asks once before copying any photo into its workspace, and the scan refuses until the
   OK is in `settings.json` (`cull_assist.py agree`; the sample needs none); "keep about N": Claude aims for
