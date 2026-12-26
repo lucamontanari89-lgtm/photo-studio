@@ -5,4 +5,4 @@ pillow-heif==1.8.1
 opencv-python-headless==4.11.0.86
 scipy==1.17.1
 onnxruntime==1.31.0
-mediapipe==0.10.14
+mediapipe==0.10.15
