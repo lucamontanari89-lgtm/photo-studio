@@ -1,0 +1,18 @@
+name: self-check
+on: [push, pull_request]
+jobs:
+  selfcheck:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.11" }
+      - uses: actions/setup-node@v4
+        with: { node-version: "20" }
+      - name: Tools
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q darktable
+          npm install -g playwright && npx playwright install --with-deps chromium
+          bash scripts/setup.sh
+      - name: Self-check
+        run: ~/.photo-studio/venv/bin/python scripts/selfcheck.py --models ~/.photo-studio/models

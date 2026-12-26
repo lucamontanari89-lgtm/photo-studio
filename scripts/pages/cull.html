@@ -1,0 +1,211 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Cull</title><style>
+/*__UI_CSS__*/
+main{padding:4px 24px 80px}
+.lesson{display:none;margin:14px 24px 0;padding:12px 16px;border-radius:12px;background:var(--panel);color:var(--muted);font-size:13.5px}.lesson b{color:var(--text)}.lesson u{color:var(--accent)}
+.lesson summary{cursor:pointer;list-style:none}.lesson summary::-webkit-details-marker{display:none}.lesson summary u{margin-left:6px}
+.lesson[open] summary u{display:none}.lesson p{margin:8px 0 0}
+.chap{margin-top:26px}.chap h2{margin:0;font-size:20px;font-weight:600;letter-spacing:-.02em}.chap .sub{color:var(--muted);font-size:13px;margin:2px 0 12px}
+.day{grid-column:1/-1;font-size:12px;font-weight:600;color:var(--muted);margin:8px 0 -4px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:14px}
+.ph{position:relative;aspect-ratio:4/3;border-radius:var(--r);overflow:hidden;background:#0a0a0b;cursor:zoom-in}
+.ph img{width:100%;height:100%;object-fit:cover;display:block;transition:opacity .2s,filter .2s}
+.card.out .ph img{opacity:.35;filter:grayscale(.6)}
+.num{position:absolute;bottom:8px;left:8px;font-size:11px;font-weight:600;padding:1px 7px;border-radius:9px;background:rgba(0,0,0,.55);color:#fff;pointer-events:none}
+.more{position:absolute;bottom:8px;right:8px;font-size:11.5px;font-weight:600;padding:3px 9px;border-radius:11px;background:rgba(0,0,0,.6);color:#fff;backdrop-filter:blur(6px)}
+.more:hover{background:rgba(0,0,0,.85)}
+.tog{position:absolute;top:8px;right:8px;width:28px;height:28px;border-radius:50%;display:grid;place-items:center;font-size:14px;font-weight:700;
+background:rgba(0,0,0,.45);color:#fff;border:1.5px solid rgba(255,255,255,.85)}
+.card:not(.out) .tog{background:var(--keep);border-color:var(--keep)}.card.out .tog{background:var(--discard);border-color:var(--discard)}
+.why{font-size:12.5px;color:var(--muted);padding:6px 2px 0;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.none{color:var(--muted);margin-top:40px}
+/* large view */
+.stage>img{width:100%;height:100%;object-fit:contain}
+.stage.cmp{flex-wrap:wrap;gap:12px;align-content:center;overflow:auto}
+.stage.cmp .k{width:calc(33% - 12px);min-width:240px;cursor:pointer;border-radius:10px;border:2px solid transparent;position:relative;background:#000}
+.stage.cmp .k img{width:100%;max-height:52vh;display:block}.stage.cmp .k.out img{opacity:.35;filter:grayscale(.6)}
+.stage.cmp .k .b{position:absolute;top:8px;right:8px;font-size:11px;font-weight:700;padding:2px 8px;border-radius:10px;background:var(--keep);color:#fff}
+.stage.cmp .k.out .b{background:var(--discard)}
+.verdict{display:flex;gap:8px;margin:12px 0}.verdict button{flex:1;padding:9px;border-radius:9px;background:var(--fill);font-weight:600}
+.verdict .k.on{background:var(--keep);color:#fff}.verdict .x.on{background:var(--discard);color:#fff}
+.reason{color:var(--muted);font-size:13px;margin-bottom:6px}
+.c{padding:8px 0;border-top:1px solid var(--line)}.c b{display:block;font-size:13px}.c .y{color:var(--muted);font-size:12.5px;margin-top:2px}.c .fx{font-size:12.5px;margin-top:4px;color:var(--note-fg)}
+.good{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 6px}.good span{font-size:12px;padding:2px 9px;border-radius:10px;background:var(--ok-bg);color:var(--ok-fg)}
+.face{width:110px;border-radius:8px;display:block;margin-top:6px}
+.show{margin-top:10px;padding:8px 12px;border-radius:9px;background:var(--fill);font-weight:600}
+</style></head><body>
+<div class="bar">
+ <div class="ttl"><a href="../../Photo%20Studio.html">‹ Photo Studio</a><br>Cull<small id="sub"></small></div>
+ <div class="seg" id="seg"></div>
+ <div class="menu" id="menu"><button class="icon" id="menubtn" aria-label="More">&middot;&middot;&middot;</button>
+  <div class="pop"><button id="rst">Back to Claude's picks<small>Drop your changes and start again from the recommendations</small></button>
+  <button id="clr">Select everything<small>Remove every discard mark</small></button>
+  <button id="undo">Undo the last Apply<small>Put the photos this page moved back where they were</small></button></div></div>
+ <button class="fspill" id="fspill"></button>
+ <button class="primary" id="exp">Apply</button>
+ <div class="guide" id="guide"></div>
+</div>
+<details class="lesson" id="lesson"></details>
+<main id="m"></main>
+<div id="viewer"><div class="stage" id="stage"></div><div class="side" id="side"></div>
+<button class="close" id="vclose" aria-label="Close">&times;</button><button class="nav p" id="vprev" aria-label="Previous">&#8249;</button><button class="nav n" id="vnext" aria-label="Next">&#8250;</button></div>
+<div id="tip"></div>
+<script>
+/*__FOLDER_JS__*/
+const D=__DATA__,TH=__THUMBS__,BIG=__BIG__,TF=__FACES__,P=D.paths,DN=psName(P.discard),KN=psName(P.keep);
+const KEY='cull5:'+D.root+':'+D.created+':'+(D.rec_version||'');
+const REC=D.items.some(i=>i.rec);
+const PRIV=it=>!!it.private||it.flags.includes('DOCUMENT');
+/* plain words for what the scan measured; shown only when Claude gave no reason of its own */
+const L={BLUR:'Out of focus',SOFT:'Slightly soft','MOTION?':'Motion blur',FOCUS_BEHIND:'The face is not in focus',UNDER:'Too dark',OVER:'Too bright',
+ ACCIDENT:'Accidental shot','FINGER?':'Something over the lens',EYES_CLOSED:'Eyes closed',EYES_HALF:'Eyes half closed',FACE_CUT:'Face cut by the edge',
+ DUP_EXACT:'Exact duplicate of another photo',DUP_COPY:'A copy of another photo',SCREENSHOT:'Screenshot',DOCUMENT:'Document',
+ UNREADABLE:'This file could not be opened',STUDIO_EDITED:'Already finished by Photo Studio'};
+/* state: S.x = photos marked for Discarded */
+const recInit=()=>{const x={};D.items.forEach(it=>{if(it.rec==='discard'||it.rec==='record')x[it.rel]=1});return{x}};   // documents go to Discarded unless selected
+let S=null;try{S=JSON.parse(localStorage.getItem(KEY))}catch(e){}
+if(!S&&D.user_decisions){S={x:{}};D.user_decisions.discard.forEach(r=>S.x[r]=1)}
+if(!S)S=REC?recInit():{x:{}};
+const decText=()=>JSON.stringify({root:D.root,created:D.created,tools:D.tools,discard:Object.keys(S.x)},null,1);
+let PILL=null;
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){};fsAutosave(P.work+'/decisions.json',decText,PILL)};
+const out=it=>!!S.x[it.rel];
+const state=it=>out(it)?(it.rec==='record'?'record':'discard'):'keep';
+let view='all',cur=null,cmpStack=null,hov=null;
+const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const visible=it=>view==='all'||state(it)===view;
+const fmtDate=t=>new Date(t).toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'long',year:'numeric'});
+/* one plain line per photo, only when there is something to say */
+function reason(it){const mine=it.rec==='discard'||it.rec==='record'?it.rec_why:'';
+ if(out(it))return mine||'You marked this for Discarded.';
+ if(mine)return 'You selected this. Claude suggested discarding it: '+mine;
+ if(it.rec==='keep'&&it.rec_why)return it.rec_why;
+ if(!REC){const f=it.flags.find(f=>L[f]);return f?L[f]:''}return ''}
+function seg(){const c={all:D.items.length,keep:0,discard:0,record:0};D.items.forEach(it=>c[state(it)]++);
+ const el=document.getElementById('seg');el.innerHTML='';[['all','All'],['keep','Selected'],['discard','Discarded'],['record','Documents']].forEach(([k,l])=>{
+ if(k==='record'&&!c.record&&view!=='record')return;const b=document.createElement('button');b.className=view===k?'on':'';
+ b.innerHTML=l+'<i>'+c[k]+'</i>';b.onclick=()=>{view=k;render()};el.appendChild(b)});
+ document.getElementById('sub').textContent=(D.title||'')+' · '+D.items.length+' photos'+(D.keep_about?' · '+c.keep+' selected · you asked for about '+D.keep_about:REC?' · Claude suggests '+D.items.filter(i=>i.rec==='keep').length:'')}
+function lesson(){const LS=D.lesson,le=document.getElementById('lesson');if(!LS)return;le.style.display='block';
+ le.innerHTML='<summary><b>Next time</b> · '+esc(LS.what)+' on '+LS.n+' photos.<u>How to avoid it</u></summary><p>'+esc(LS.fix)+'</p>'}
+/* grid: similar photos collapse behind the selected one, like a burst */
+function card(it,hidden){const c=document.createElement('div');const st=state(it);c.className='card'+(st!=='keep'?' out':'');const r=reason(it);
+ c.innerHTML='<div class="ph"><img loading="lazy" src="'+(TH[it.i]||'')+'" alt=""><span class="num">'+it.i+'</span>'+
+  '<button class="tog" aria-label="'+(st==='keep'?'Selected: click to discard':'Discarded: click to select')+'">'+(st==='keep'?'&#10003;':'&#10005;')+'</button>'+
+  (hidden?'<button class="more">'+(hidden>0?'+'+hidden:-hidden)+' similar</button>':'')+'</div>'+(r?'<div class="why">'+esc(r)+'</div>':'');
+ c.querySelector('img').onclick=()=>openViewer(it);
+ c.querySelector('.tog').onclick=e=>{e.stopPropagation();toggle(it)};
+ if(hidden)c.querySelector('.more').onclick=e=>{e.stopPropagation();openCompare(it.stack)};
+ c.onmouseenter=()=>hov=it;c.onmouseleave=()=>{if(hov===it)hov=null};
+ tipOn(c.querySelector('.tog'),()=>st==='keep'?'<b>Selected</b>Click to move it to Discarded instead.':'<b>'+(it.rec==='record'?'Document':'Discarded')+'</b>Click to select it instead.');
+ return c}
+function shown(items){ /* in All: per group of similar photos, the selected ones (or the first when none), with the rest counted */
+ if(view!=='all')return items.map(it=>[it,0]);const res=[],done=new Set();
+ items.forEach(it=>{if(it.stack_size>1){if(done.has(it.stack))return;done.add(it.stack);const g=items.filter(i=>i.stack===it.stack),k=g.filter(i=>!out(i)),v=k.length?k:[g[0]];
+   v.forEach((x,j)=>res.push([x,j===0?(g.length-v.length||-g.length):0]))}else res.push([it,0])});
+ return res.sort((a,b)=>a[0].i-b[0].i)}
+function render(){seg();const m=document.getElementById('m');m.innerHTML='';const byM={};
+ D.items.forEach(it=>{if(visible(it))(byM[it.time.slice(0,7)]=byM[it.time.slice(0,7)]||[]).push(it)});
+ Object.keys(byM).sort().forEach(mo=>{const items=byM[mo];
+  const s=document.createElement('section');s.className='chap';
+  s.innerHTML='<h2>'+new Date(mo+'-01T12:00').toLocaleDateString('en-GB',{month:'long',year:'numeric'})+'</h2><div class="sub">'+items.length+' photo'+(items.length>1?'s':'')+'</div>';
+  const g=document.createElement('div');g.className='grid';let day=null;const days=new Set(items.map(i=>i.time.slice(0,10)));
+  shown(items).forEach(([it,h])=>{const d=it.time.slice(0,10);
+   if(d!==day&&days.size>1){day=d;const l=document.createElement('div');l.className='day';
+    l.textContent=new Date(d+'T12:00').toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'long'});g.appendChild(l)}
+   g.appendChild(card(it,h))});
+  s.appendChild(g);m.appendChild(s)});
+ if(!m.children.length)m.innerHTML='<p class="none">'+(D.items.length?'No photos here.':'This shoot has no photos.')+'</p>'}
+function toggle(it){S.x[it.rel]?delete S.x[it.rel]:S.x[it.rel]=1;save();render();if(cur)drawViewer()}
+/* tooltip */
+const tip=document.getElementById('tip');
+function tipOn(el,fn){if(!el)return;el.addEventListener('mouseenter',e=>{tip.innerHTML=fn();tip.style.opacity=1;place(e)});
+ el.addEventListener('mousemove',place);el.addEventListener('mouseleave',()=>tip.style.opacity=0)}
+function place(e){const w=tip.offsetWidth,h=tip.offsetHeight;let x=e.clientX+14,y=e.clientY+16;
+ if(x+w>innerWidth-8)x=e.clientX-w-14;if(y+h>innerHeight-8)y=e.clientY-h-12;tip.style.left=x+'px';tip.style.top=y+'px'}
+/* why a photo went, and what to do next time: a heading only when there is something under it */
+function coachHTML(it,st){const c=it.coach||{},good=c.good||[];let iss=(c.issues||[]).filter(x=>x.code!=='BOKEH'),h='';
+ if(c.note)return '<div class="reason">'+esc(c.note)+'</div>';
+ const row=x=>'<div class="c"><b>'+esc(x.what)+'</b>'+(x.why?'<div class="y">'+esc(x.why.charAt(0).toUpperCase()+x.why.slice(1))+'</div>':'')+(x.fix?'<div class="fx">'+esc(x.fix)+'</div>':'')+'</div>';
+ const gone=st!=='keep'||it.rec==='discard';
+ if(gone){const rows=(it.rec_fix?[{what:'Next time',why:'',fix:it.rec_fix}]:[]).concat(iss);
+  if(rows.length)h+='<h5>What to do differently</h5>'+rows.map(row).join('');
+  if(good.length)h+='<h5>What was good</h5><div class="good">'+good.map(g=>'<span>'+esc(g)+'</span>').join('')+'</div>'}
+ else{if(good.length)h+='<h5>Why it works</h5><div class="good">'+good.map(g=>'<span>'+esc(g)+'</span>').join('')+'</div>';
+  if(iss.length)h+='<h5>Could be better</h5>'+iss.map(row).join('')}
+ return h}
+/* large view: the real photo from the folder when it is connected, the page's own preview otherwise */
+const V=document.getElementById('viewer'),URLS={};
+async function realURL(it){if(URLS[it.i])return URLS[it.i];if(!FS.h||!/\.(jpe?g|png)$/i.test(it.rel))return null;
+ for(const p of [psJoin(P.src,it.rel),psJoin(P.keep,psFlat(P,it.rel)),psJoin(P.discard,psFlat(P,it.rel))]){
+  try{const [dp,f]=fsSplit(p);const file=await (await (await fsDir(dp)).getFileHandle(f)).getFile();return URLS[it.i]=URL.createObjectURL(file)}catch(e){}}return null}
+function list(){return shown(D.items.filter(visible)).map(x=>x[0])}
+function openViewer(it){cmpStack=null;cur=it;V.classList.add('open');drawViewer()}
+function openCompare(sid){cmpStack=sid;cur=D.items.find(i=>i.stack===sid&&!out(i))||D.items.find(i=>i.stack===sid);V.classList.add('open');drawViewer()}
+function closeViewer(){V.classList.remove('open');cur=null;cmpStack=null;tip.style.opacity=0}
+function drawViewer(reveal){const it=cur,st=state(it),stg=document.getElementById('stage'),priv=PRIV(it);
+ if(cmpStack!==null){stg.className='stage cmp';stg.innerHTML='';D.items.filter(i=>i.stack===cmpStack).forEach(m=>{const k=document.createElement('div');
+   k.className='k'+(out(m)?' out':'');k.innerHTML='<img src="'+(BIG[m.i]||TH[m.i]||'')+'" alt=""><span class="b">'+(out(m)?'Discarded':'Selected')+'</span>';
+   k.onclick=()=>{cur=m;toggle(m)};stg.appendChild(k);
+   if(!PRIV(m))realURL(m).then(u=>{if(u&&cmpStack!==null)k.querySelector('img').src=u})})}
+ else{stg.className='stage';stg.innerHTML='<img src="'+(BIG[it.i]||TH[it.i]||'')+'" alt="">';
+  if(!priv||reveal)realURL(it).then(u=>{if(u&&cur===it&&cmpStack===null)stg.querySelector('img').src=u})}
+ const group=cmpStack!==null?D.items.filter(i=>i.stack===cmpStack).length:0;
+ document.getElementById('side').innerHTML=(group?'<div class="when">'+group+' similar photos</div><div class="reason">Click a photo to select or discard it. One per moment is usually enough.</div>':
+  '<div class="when">'+fmtDate(it.time)+' · '+it.time.slice(11,16)+'</div><div class="fn">'+it.i+' · '+esc(it.rel.split('/').pop())+'</div>'+
+  '<div class="verdict"><button class="k'+(st==='keep'?' on':'')+'" id="vk">Select</button><button class="x'+(st!=='keep'?' on':'')+'" id="vx">Discard</button></div>'+
+  '<div class="reason">'+esc(reason(it))+'</div>'+
+  (it.error?'<div class="reason">'+esc(it.error)+'</div>':'')+
+  (priv?'<div class="reason">A document: kept blurred here and never edited.</div>'+(FS.h&&!reveal?'<button class="show" id="vshow">Show it</button>':''):coachHTML(it,st))+
+  (TF[it.i]?'<h5>Main face</h5><img class="face" src="'+TF[it.i]+'" alt="">':''))+
+  '<div class="keys">'+(group?'':'<kbd>S</kbd> select &nbsp;<kbd>X</kbd> discard<br>')+'<kbd>&larr;</kbd> <kbd>&rarr;</kbd> next photo &nbsp;<kbd>Esc</kbd> close</div>';
+ const g=id=>document.getElementById(id);
+ if(g('vk'))g('vk').onclick=()=>{delete S.x[it.rel];save();render();drawViewer()};
+ if(g('vx'))g('vx').onclick=()=>{S.x[it.rel]=1;save();render();drawViewer()};
+ if(g('vshow'))g('vshow').onclick=()=>drawViewer(true)}
+function step(d){const l=cmpStack!==null?D.items.filter(i=>i.stack===cmpStack):list();let k=l.indexOf(cur);if(k<0)k=0;k=Math.max(0,Math.min(l.length-1,k+d));cur=l[k];drawViewer()}
+document.getElementById('vclose').onclick=closeViewer;document.getElementById('vprev').onclick=()=>step(-1);document.getElementById('vnext').onclick=()=>step(1);
+document.addEventListener('keydown',e=>{const it=cur||hov;
+ if(e.key==='Escape'){if(cur)closeViewer();return}
+ if(cur&&(e.key==='ArrowRight'||e.key==='ArrowLeft')){step(e.key==='ArrowRight'?1:-1);e.preventDefault();return}
+ if(!it||e.metaKey||e.ctrlKey)return;const k=e.key.toLowerCase();
+ if(k==='s'||k==='k'){delete S.x[it.rel];save();render();if(cur)drawViewer()}
+ else if(k==='x'){S.x[it.rel]=1;save();render();if(cur)drawViewer()}});
+/* menu */
+const menu=document.getElementById('menu');document.getElementById('menubtn').onclick=e=>{e.stopPropagation();menu.classList.toggle('open')};
+document.addEventListener('click',()=>menu.classList.remove('open'));
+document.getElementById('rst').onclick=()=>{S=REC?recInit():{x:{}};save();render()};
+document.getElementById('clr').onclick=()=>{S={x:{}};save();render()};
+/* Apply: the page works in the studio folder. Choices are saved as you click; Apply moves the photos (never deletes). */
+const EXP=document.getElementById('exp'),CAN=!!window.showDirectoryPicker;
+const PICK='<b>&#10003;</b> stays, <b>&#10005;</b> goes to '+DN+(REC?'; Claude has marked its picks':'')+'. Click a mark to change it, a photo to see it large and why.';
+const GUIDE=fsGuide(document.getElementById('guide'),'Step 1 · Cull',()=>!CAN?PICK+' Then press <b>Save choices</b>.':
+ !FS.h?'First press <b>Connect folder</b> at the top right and pick your Photo Studio folder.':PICK+' Then press <b>Apply</b>.');
+const movePairs=()=>{const l=[],seen=new Set();D.items.forEach(it=>{const to=out(it)?P.discard:P.keep;if(!to)return;
+ [it.rel,...(it.companions||[])].forEach(p=>{if(seen.has(p))return;seen.add(p);l.push([psJoin(P.src,p),psJoin(to,psFlat(P,p))])})});return l};
+const note=(h,cls)=>GUIDE.say(h,cls);
+const DONE='Tell Claude <b>done</b> and the Edit page is built. <button id="ncopy">Copy “done”</button>';
+const bindDone=()=>{const b=document.getElementById('ncopy');if(b)b.onclick=()=>{navigator.clipboard&&navigator.clipboard.writeText('done');b.textContent='Copied'}};
+const download=()=>{const b=new Blob([decText()],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='decisions.json';a.click();
+ note('This browser can’t move photos in your folder, so your choices were downloaded as <b>decisions.json</b>. Send that file to Claude and say <b>done</b>: Claude moves the photos. Chrome and Edge do it from this page.')};
+if(!CAN)EXP.textContent='Save choices';
+let armed=null;
+PILL=fsPill(document.getElementById('fspill'),()=>{GUIDE.refresh();fsWrite(P.work+'/decisions.json',decText()).catch(()=>{})});
+EXP.onclick=async()=>{if(!CAN){download();return}
+ if(!FS.h){note('Connect your Photo Studio folder first: press <b>Connect folder</b> and pick the folder that contains “'+psName(P.src)+'”.');document.getElementById('fspill').click();return}
+ const n=Object.keys(S.x).length,k=D.items.length-n;
+ if(!armed){EXP.textContent='Move '+k+' to '+KN+', '+n+' to '+DN+'?';note('Press the blue button again to move them. Nothing is deleted.');
+  armed=setTimeout(()=>{armed=null;EXP.textContent='Apply';note(null)},5000);return}
+ clearTimeout(armed);armed=null;EXP.textContent='Moving…';EXP.disabled=true;
+ try{await fsWrite(P.work+'/decisions.json',decText());const r=await fsApply(movePairs(),'cull',P.work);
+  const to=d=>r.moves.filter(m=>d&&m[1].startsWith(d+'/')).length;let sc=0;
+  if(D.sidecars){const why={};D.items.forEach(it=>{if(out(it))why[psJoin(P.src,it.rel)]=it.rec==='discard'||it.rec==='record'?it.rec_why||'':''});
+   sc=await fsSidecars(r.moves.filter(m=>m[0] in why&&/\.(jpe?g|heic|heif|png|tiff?)$/i.test(m[1])).map(m=>[m[1],why[m[0]]]),'cull',P.work)}
+  if(!r.moved&&r.missing.length)note('Nothing was moved: the photos are no longer in “'+psName(P.src)+'”. If you already pressed Apply, this shoot is done here. '+DONE,'err');
+  else note('Moved '+to(P.keep)+' files to '+KN+' and '+to(P.discard)+' to '+DN+'. '+(r.conserved?'Every file is accounted for; nothing was deleted.':r.missing.length+' files were not found and stay where they are.')+(sc?' Discards are marked rejected for darktable and digiKam.':'')+
+   ' <button id="nundo">Undo</button><br>'+DONE,r.conserved?'ok':'err');
+  const u=document.getElementById('nundo');if(u)u.onclick=()=>document.getElementById('undo').click();bindDone()}
+ catch(e){note('Stopped, nothing was lost: '+esc(e.message)+'. Check that the folder is still connected and try again.','err')}EXP.disabled=false;EXP.textContent='Apply'};
+document.getElementById('undo').onclick=async()=>{if(!FS.h){note('Connect your Photo Studio folder first.');return}
+ try{const n=await fsUndo('cull',P.work);note('Put back '+n+' files. Everything is where it was before Apply.','ok')}catch(e){note('There is no Apply to undo in this folder.','err')}};
+lesson();render();
+</script></body></html>

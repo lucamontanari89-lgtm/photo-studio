@@ -1,0 +1,267 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Edit</title><style>
+/*__UI_CSS__*/
+main{padding:20px 24px 80px}.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:14px}
+.ph{position:relative;aspect-ratio:4/3;border-radius:12px;overflow:hidden;background:#000;cursor:zoom-in}
+.ph img{width:100%;height:100%;object-fit:cover;display:block}
+.badge{position:absolute;top:8px;left:8px;font-size:11px;font-weight:600;padding:2px 8px;border-radius:10px;background:rgba(0,0,0,.55);color:#fff;backdrop-filter:blur(6px)}
+.badge.orig{background:rgba(142,142,147,.9);color:#000}.badge.out{background:var(--discard);color:#fff}
+.card.out .ph img{opacity:.3}
+.cap{font-size:12.5px;color:var(--muted);padding:6px 2px 0}
+.stage{user-select:none}
+.cmp{position:relative;max-width:100%;max-height:calc(100vh - 64px);cursor:grab;touch-action:none;overflow:hidden;border-radius:8px}
+.cmp img{display:block;max-width:100%;max-height:calc(100vh - 64px);border-radius:8px}
+.cmp .over{position:absolute;inset:0;overflow:hidden;border-radius:8px;pointer-events:none}.cmp .over img{position:absolute;top:0;left:0;height:100%;width:auto;max-width:none;max-height:none}
+.handle{position:absolute;top:0;bottom:0;width:2px;background:#fff;box-shadow:0 0 6px rgba(0,0,0,.6);cursor:ew-resize}
+.handle::after{content:'\2039 \203A';position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);background:#fff;color:#000;font-weight:700;border-radius:14px;padding:3px 8px;font-size:13px;white-space:nowrap}
+.lbl{position:absolute;bottom:10px;font-size:11px;font-weight:600;background:rgba(0,0,0,.6);color:#fff;padding:2px 8px;border-radius:8px}
+.opts{display:flex;flex-direction:column;gap:8px;margin:10px 0 16px}.opts button{text-align:left;padding:10px 12px;border-radius:10px;background:var(--fill)}
+.opts button small{display:block;color:var(--muted);font-size:12px}.opts button.on{background:var(--note-bg);outline:2px solid var(--accent)}.opts button.x.on{background:var(--err-bg);outline-color:var(--discard)}
+.lookbtn{display:flex;align-items:center;gap:6px;padding:5px 12px;border-radius:8px;background:var(--fill);font-size:13px}.lookbtn span{color:var(--muted)}
+.lmenu{position:fixed;z-index:40;top:52px;width:300px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:6px;box-shadow:var(--shadow);display:none}.lmenu.open{display:block}
+.lmenu button{display:block;width:100%;text-align:left;padding:8px 10px;border-radius:8px}.lmenu button:hover{background:var(--fill)}.lmenu button small{display:block;color:var(--muted);font-size:12px}
+.lmenu button.on{outline:2px solid var(--accent)}
+#toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%);z-index:70;background:var(--panel);border:1px solid var(--line);color:var(--text);padding:9px 16px;border-radius:20px;font-size:13px;box-shadow:var(--shadow);display:none}
+.tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:6px}.tiles button{display:flex;flex-direction:column;align-items:center;gap:5px;font-size:11px;color:var(--muted);text-align:center;line-height:1.2}
+.tiles img,.tiles .ph0{width:100%;aspect-ratio:1;object-fit:cover;border-radius:8px;outline:2px solid transparent;outline-offset:1px;background:var(--fill);display:block}
+.tiles button.on img,.tiles button.on .ph0{outline-color:var(--accent)}.tiles button.on{color:var(--text)}
+.sl{display:grid;grid-template-columns:78px 1fr 34px;align-items:center;gap:8px;font-size:12.5px;color:var(--muted);margin:6px 0}
+.more{margin-top:6px}.more summary{cursor:pointer;color:var(--muted);font-size:12.5px;list-style:none;padding:4px 0}.more summary::-webkit-details-marker{display:none}.more summary::before{content:"\203A";display:inline-block;margin-right:6px;transition:transform .15s}.more[open] summary::before{transform:rotate(90deg)}
+.sl input{width:100%;accent-color:var(--accent)}.sl output{text-align:right;color:var(--text);font-variant-numeric:tabular-nums}
+.crop{position:absolute;display:none;pointer-events:none;box-shadow:0 0 0 9999px rgba(0,0,0,.55);outline:1px solid rgba(255,255,255,.8);background-image:linear-gradient(rgba(255,255,255,.18) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.18) 1px,transparent 1px);background-size:33.34% 33.34%;background-position:-1px -1px}.crop i{position:absolute;width:16px;height:16px;border:3px solid #fff}.crop i.a{left:-3px;top:-3px;border-right:0;border-bottom:0}.crop i.b{right:-3px;top:-3px;border-left:0;border-bottom:0}.crop i.c{left:-3px;bottom:-3px;border-right:0;border-top:0}.crop i.d{right:-3px;bottom:-3px;border-left:0;border-top:0}
+.crseg{display:flex;background:var(--fill);border-radius:9px;padding:2px}.crseg button{flex:1;padding:5px 0;border-radius:7px;color:var(--muted);font-size:12px;white-space:nowrap}.crseg button.on{background:var(--panel);color:var(--text);box-shadow:0 1px 3px rgba(0,0,0,.18)}
+@media (max-width:900px){.cmp,.cmp img{max-height:calc(56vh - 60px)}}
+</style></head><body>
+<div class="bar"><div class="ttl"><a href="../../Photo%20Studio.html">‹ Photo Studio</a><br>Edit<small id="sub"></small></div><div class="seg" id="seg"></div>
+<button class="lookbtn" id="lookbtn">Look <b id="lookname"></b><span>&#9662;</span></button>
+<button class="fspill" id="fspill"></button><button class="primary" id="exp">Apply</button><div class="guide" id="guide"></div></div>
+<div class="lmenu" id="lookmenu"></div>
+<main><div class="grid" id="g"></div></main>
+<div id="viewer"><div class="stage" id="stage"></div><div class="side" id="side"></div>
+<button class="close" id="vclose" aria-label="Close">&times;</button><button class="nav p" id="vprev" aria-label="Previous">&#8249;</button><button class="nav n" id="vnext" aria-label="Next">&#8250;</button></div>
+<div id="tip"></div><div id="toast"></div>
+<script>
+/*__FOLDER_JS__*/
+const D=__DATA__,P=D.paths,DN=psName(P.discard),TH=__THUMBS__,KEY='edit4:'+D.title+':'+D.created;
+const items=D.items.filter(r=>r.status==='edited');
+const LOOKS=D.looks||[{id:'natural',name:'Natural',desc:''}],LN=Object.fromEntries(LOOKS.map(l=>[l.id,l.name]));
+let C={},LK={},DL=D.default_look||'natural',COL={},CROP={},MORE=false;
+let saved=null;try{saved=JSON.parse(localStorage.getItem(KEY))}catch(e){}
+if(saved){C=saved.c||{};LK=saved.l||{};COL=saved.col||{};CROP=saved.cr||{};if(saved.d&&LN[saved.d])DL=saved.d}
+else for(const rel in (D.start||{})){const s=D.start[rel];if(s.look&&LN[s.look]&&s.look!==DL)LK[rel]=s.look;if(s.colour)COL[rel]=s.colour;if(s.choice)C[rel]=s.choice;if(s.crop)CROP[rel]=s.crop}   // where Claude's touch and the suggestions start each photo
+let PILL=null;
+const decText=()=>JSON.stringify({title:D.title,created:D.created,version:D.version,look:DL,looks:LK,choice:C,colour:COL,crop:CROP},null,1);
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify({c:C,l:LK,d:DL,col:COL,cr:CROP}))}catch(e){};fsAutosave(P.work+'/edit/edit_decisions.json',decText,PILL)};
+// per-photo sliders: same maths as user_px() in pipeline.py (keep both in step). amt = look strength.
+const SL=[['bright','Brightness','Lighter or darker midtones. Black and white stay where they are.','main'],
+ ['contrast','Contrast','More or less difference between light and dark.','more'],
+ ['hi','Highlights','Bright areas: left recovers a bright sky or face, right makes them glow. Pure white never turns grey.','main'],
+ ['sh','Shadows','Dark areas: right opens a dark sweater or hair, left deepens them.','main'],
+ ['whites','Whites','Where white begins. Right makes the brightest parts pure white, left softens them. While you drag, red shows what turns pure white.','more'],
+ ['blacks','Blacks','Where black begins. Left makes the darkest parts pure black, right fades them. While you drag, blue shows what turns pure black.','more'],
+ ['warmth','Warmth','Warmer (yellow) or cooler (blue) light.','main'],
+ ['tint','Tint','Right adds magenta, left adds green: fixes the green of some indoor lights.','more'],
+ ['vib','Vibrance','Right livens muted colours and leaves skin and strong colours alone, left softens all colour.','more']];
+const OLDK=['sat'];                              // Saturation: older decision files only, no slider any more
+const colSet=c=>c&&([...SL.map(([k])=>k),...OLDK].some(k=>(c[k]|0)!==0)||(c.amt!=null&&c.amt<100));
+const amtOf=c=>c&&c.amt!=null?c.amt:100;
+const ss=(x,e0,e1)=>{const t=Math.min(1,Math.max(0,(x-e0)/(e1-e0+1e-6)));return t*t*(3-2*t)};
+// per-photo sliders: same maths, same order as user_px() in pipeline.py (keep both in step). amt = look strength.
+function adjPx(d,o,c){const a=amtOf(c)/100,w=(c.warmth||0)/1000,ti=(c.tint||0)/100*0.08,g=Math.pow(2,-(c.bright||0)/100*0.7),t=(c.contrast||0)/200,
+  kh=(c.hi||0)/100*0.12,ks=(c.sh||0)/100*0.12,kw=(c.whites||0)/100*0.15,kb=(c.blacks||0)/100*0.12,kv=(c.vib||0)/100,k=1+(c.sat||0)/100,clip=c.clip;
+ const cl=x=>Math.min(1,Math.max(0,x)),bump=(x,lo,hi)=>{const u=cl((x-lo)/(hi-lo));return 4*u*(1-u)};
+ for(let p=0;p<d.length;p+=4){const px=[0,1,2].map(j=>(o?o[p+j]*(1-a)+d[p+j]*a:d[p+j])/255);
+  if(w){px[0]=cl(px[0]*(1+w));px[2]=cl(px[2]*(1-w))}
+  if(ti)px[1]=cl(px[1]*(1-ti));
+  for(let j=0;j<3;j++){let x=px[j];
+   if(g!==1)x=Math.pow(cl(x),g);
+   if(t){x=cl(x);x=cl(x+t*(x*x*(3-2*x)-x))}
+   if(kh){x=cl(x);x=cl(x+kh*bump(x,0.4,1))}
+   if(ks){x=cl(x);x=cl(x+ks*bump(x,0,0.6))}
+   if(kw){x=cl(x);x=cl(x+kw*ss(x,0.55,1))}
+   if(kb){x=cl(x);x=cl(x+kb*(1-ss(x,0,0.45)))}
+   px[j]=x}
+  if(kv){const mx=Math.max(...px),mn=Math.min(...px),st=(mx-mn)/Math.max(mx,1e-6),m=kv>0?1+kv*(1-st):1+kv,y=0.299*px[0]+0.587*px[1]+0.114*px[2];for(let j=0;j<3;j++)px[j]=cl(y+(px[j]-y)*m)}
+  if(k!==1){const y=0.299*px[0]+0.587*px[1]+0.114*px[2];for(let j=0;j<3;j++)px[j]=cl(y+(px[j]-y)*k)}
+  if(clip==='whites'&&Math.max(...px)>=254.5/255){px[0]=1;px[1]=.16;px[2]=.16}
+  if(clip==='blacks'&&Math.min(...px)<=0.5/255){px[0]=.1;px[1]=.35;px[2]=1}
+  d[p]=px[0]*255+.5;d[p+1]=px[1]*255+.5;d[p+2]=px[2]*255+.5}}
+// crop: same frame as crop_box() in pipeline.py, as fractions of the photo
+const CR=[['orig','Original'],['free','Free'],['1:1','1:1'],['4:5','4:5'],['3:2','3:2'],['16:9','16:9']];
+function cropBox(w,h,ar,f){if(!ar||ar==='orig')return null;const [A,B]=ar.split(':').map(Number),r=w>=h?Math.max(A,B)/Math.min(A,B):Math.min(A,B)/Math.max(A,B);
+ let cw,ch;if(w/h<r){cw=w;ch=w/r}else{cw=h*r;ch=h}const fx=f?f[0]:.5,fy=f?f[1]:.5;
+ const x0=Math.min(Math.max(fx*w-cw/2,0),w-cw),y0=Math.min(Math.max(fy*h-ch*0.42,0),h-ch);return [x0/w,y0/h,cw/w,ch/h]}
+// a crop is {ar, b:[x,y,w,h]} (fractions of the photo): placed on the face at first, then moved and sized by
+// hand on the photo. Older choices are just the shape ("4:5") and keep the face placement. crop_box() reads both.
+const arOf=c=>!c?'orig':typeof c==='string'?c:c.ar;
+const ratioOf=(ar,w,h)=>{if(!ar||ar==='free'||ar==='orig')return null;const [A,B]=ar.split(':').map(Number);return w>=h?Math.max(A,B)/Math.min(A,B):Math.min(A,B)/Math.max(A,B)};
+function boxOf(r,w,h){const c=CROP[r.rel];if(!c)return null;if(typeof c==='string')return cropBox(w,h,c,r.focus);return c.b||cropBox(w,h,c.ar,r.focus)}
+const CC={};
+function pix(src,cb){const im=new Image();im.onload=()=>{const cv=document.createElement('canvas');cv.width=im.naturalWidth;cv.height=im.naturalHeight;const x=cv.getContext('2d');x.drawImage(im,0,0);cb(cv,x,x.getImageData(0,0,cv.width,cv.height))};im.src=src}
+function coloured(src,c,cb,orig){const key=src.length+':'+src.slice(-40)+JSON.stringify(c);if(CC[key]){cb(CC[key]);return}
+ pix(src,(cv,x,px)=>{const go=o=>{adjPx(px.data,o,c);x.putImageData(px,0,0);CC[key]=cv.toDataURL('image/jpeg',.9);cb(CC[key])};
+  if(amtOf(c)<100&&orig)pix(orig,(c2,x2,po)=>{if(po.width!==px.width){const t=document.createElement('canvas');t.width=px.width;t.height=px.height;const tx=t.getContext('2d');tx.drawImage(c2,0,0,px.width,px.height);po=tx.getImageData(0,0,px.width,px.height)}go(po.data)});else go(null)})}
+const choice=r=>C[r.rel]||'edit',look=r=>LK[r.rel]||DL;let view='all',cur=null,peek=false;
+const th=(r,k,ns)=>{const t=TH[r.i];const m=ns&&t.N?t.N:t.L;return m[k]||m[D.default_look]||t.b};
+const LOADED={[D.default_look]:true},TO=document.getElementById('toast');
+const toast=(m,keep)=>{TO.textContent=m;TO.style.display='block';clearTimeout(toast.t);if(!keep)toast.t=setTimeout(()=>TO.style.display='none',4000)};
+window.__LOOK__=(k,data)=>{for(const i in data){const t=TH[i];if(!t)continue;for(const v in data[i]){t[v]=t[v]||{};t[v][k]=data[i][v]}}};
+const WAIT={};
+function loadLook(k,cb,quiet){if(LOADED[k]){cb();return}const f=(D.lookfiles||{})[k];if(!f){if(!quiet)toast('That look is not available for this shoot.');return}
+ if(WAIT[k]){WAIT[k].push(cb);return}WAIT[k]=[cb];if(!quiet)toast('Loading '+LN[k]+'…',true);const sc=document.createElement('script');sc.src=f;
+ sc.onload=()=>{LOADED[k]=true;TO.style.display='none';WAIT[k].forEach(c=>c());delete WAIT[k]};
+ sc.onerror=()=>{delete WAIT[k];if(!quiet)toast('The look “'+LN[k]+'” can\u2019t load: the folder “edit_looks” must sit next to this page.')};document.head.appendChild(sc)}
+const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const fmt=t=>new Date(t).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'})+' · '+t.slice(11,16);
+const shown=r=>{const c=choice(r);return c==='original'?TH[r.i].b:th(r,look(r),c==='nostraighten')};
+const LABEL={edit:'Edited',nostraighten:'Edited, not straightened',original:'Original',discard:'Discarded'};
+const flat=r=>['original','discard'].includes(choice(r));
+const touched=items.filter(r=>D.start&&D.start[r.rel]&&(D.start[r.rel].colour||D.start[r.rel].look)).length;
+function seg(){const n=items.filter(r=>choice(r)==='discard').length;if(!n)view='all';
+ const el=document.getElementById('seg');el.innerHTML='';el.hidden=!n;if(n)[['all','All',items.length],['discard','Discarded',n]].forEach(([k,l,c])=>{
+ const b=document.createElement('button');b.className=view===k?'on':'';b.innerHTML=l+'<i>'+c+'</i>';b.onclick=()=>{view=k;render()};el.appendChild(b)});
+ document.getElementById('sub').textContent=D.title+' · '+items.length+' photos'+(touched?' · Claude suggested changes on '+touched:'');document.getElementById('lookname').textContent=LN[DL]}
+const vis=r=>view==='all'||choice(r)==='discard';
+const caption=r=>{const c=r.notes.filter(n=>n.startsWith('Claude: ')).map(n=>n.slice(8));return (c.length?c:r.notes).join(' · ')};
+function render(){seg();const g=document.getElementById('g');g.innerHTML='';items.filter(vis).forEach(r=>{const c=choice(r);const d=document.createElement('div');d.className='card'+(c==='discard'?' out':'');
+ const bd=c==='discard'?'<span class="badge out">Discarded</span>':c==='original'?'<span class="badge orig">Original</span>':(LK[r.rel]?'<span class="badge">'+esc(LN[LK[r.rel]])+(colSet(COL[r.rel])?' · adjusted':'')+'</span>':(colSet(COL[r.rel])?'<span class="badge">Adjusted</span>':(c!=='edit'?'<span class="badge">'+LABEL[c]+'</span>':'')));
+ d.innerHTML='<div class="ph"><img loading="lazy" src="'+(peek?TH[r.i].b:shown(r))+'" alt="">'+bd+'</div>'+(caption(r)?'<div class="cap">'+esc(caption(r))+'</div>':'');
+ if(!peek&&!flat(r)&&colSet(COL[r.rel])){const img=d.querySelector('img');coloured(shown(r),COL[r.rel],u=>img.src=u,TH[r.i].b)}
+ d.querySelector('.ph').onclick=()=>open(r);g.appendChild(d)})}
+const tip=document.getElementById('tip');
+function tipOn(el,fn){el.addEventListener('mouseenter',e=>{const h=fn();if(!h)return;tip.innerHTML=h;tip.style.opacity=1;place(e)});el.addEventListener('mousemove',place);el.addEventListener('mouseleave',()=>tip.style.opacity=0)}
+function place(e){const w=tip.offsetWidth,h=tip.offsetHeight;let x=e.clientX+14,y=e.clientY+16;if(x+w>innerWidth-8)x=e.clientX-w-14;if(y+h>innerHeight-8)y=e.clientY-h-12;tip.style.left=x+'px';tip.style.top=y+'px'}
+const V=document.getElementById('viewer');
+function open(r){cur=r;V.classList.add('open');draw()}
+function draw(){const r=cur,c=choice(r),st=document.getElementById('stage');
+ st.innerHTML='<div class="cmp" id="cmp"><img id="base" src="'+(c==='original'?th(r,look(r)):shown(r))+'"><div class="over" id="over"><img id="top" src="'+TH[r.i].b+'"></div><div class="handle" id="h"></div>'+
+ '<div class="crop" id="crop"><i class="a"></i><i class="b"></i><i class="c"></i><i class="d"></i></div><span class="lbl" style="left:10px">Original</span><span class="lbl" id="lbl" style="right:10px">'+esc(c==='original'?'Original':LN[look(r)])+(c==='nostraighten'?' · not straightened':'')+'</span></div>';
+ if(!flat(r)&&colSet(COL[r.rel]))coloured(shown(r),COL[r.rel],u=>{const b=document.getElementById('base');if(b&&cur===r)b.src=u},TH[r.i].b);
+ drawCrop(r);gestures(r)
+ const opts=[['edit','Use the edit',LN[look(r)]+(r.straightened?' + horizon levelled':'')]];
+ if(r.straightened)opts.push(['nostraighten','Edit without straightening','If the tilt was intentional or perspective']);
+ opts.push(['original','Keep the original','Leave this photo untouched']);
+ opts.push(['discard','Discard','Moved to '+DN+', never deleted']);
+ document.getElementById('side').innerHTML='<div class="when">'+fmt(r.time)+'</div><div class="fn">#'+r.i+' · '+esc(r.rel)+'</div>'+
+ '<div class="opts">'+opts.map(([k,t,s])=>'<button data-k="'+k+'" class="'+(k==='discard'?'x ':'')+(c===k?'on':'')+'">'+t+'<small>'+s+'</small></button>').join('')+'</div>'+
+ (LOOKS.length>1&&!flat(r)?'<div class="sec">Look</div><div class="tiles">'+LOOKS.map((l,j)=>'<button data-l="'+l.id+'" class="'+(look(r)===l.id?'on':'')+'">'+(LOADED[l.id]?'<img src="'+th(r,l.id,c==='nostraighten')+'">':'<span class="ph0"></span>')+'<span>'+esc(l.name)+'</span></button>').join('')+'</div>':'')+
+ colHTML(r)+cropHTML(r)+
+ '<div class="keys">Hold the photo to see the original.<br><kbd>E</kbd> edit &nbsp;'+(r.straightened?'<kbd>S</kbd> not straightened &nbsp;':'')+'<kbd>O</kbd> original &nbsp;<kbd>X</kbd> discard'+(LOOKS.length>1?' &nbsp;<kbd>1</kbd>–<kbd>'+LOOKS.length+'</kbd> look':'')+'<br><kbd>&larr;</kbd> <kbd>&rarr;</kbd> next photo &nbsp;<kbd>Esc</kbd> close</div>';
+ document.querySelectorAll('.opts button').forEach(b=>b.onclick=()=>{C[r.rel]=b.dataset.k;if(b.dataset.k==='edit')delete C[r.rel];save();render();draw()});
+ document.querySelectorAll('.tiles button').forEach(b=>b.onclick=()=>setLook(r,b.dataset.l));
+ bindCol(r);bindCrop(r)}
+function drawCrop(r){const el=document.getElementById('crop'),b=document.getElementById('base');if(!el||!b)return;
+ const go=()=>{const bx=choice(r)==='original'?null:boxOf(r,b.naturalWidth,b.naturalHeight);
+  if(!bx){el.style.display='none';return}el.style.display='block';
+  el.style.left=bx[0]*100+'%';el.style.top=bx[1]*100+'%';el.style.width=bx[2]*100+'%';el.style.height=bx[3]*100+'%'};
+ if(b.complete&&b.naturalWidth)go();else b.onload=go}
+function cropHTML(r){if(choice(r)==='original')return'';const v=arOf(CROP[r.rel]);
+ return '<div class="sec">Crop</div><div class="crseg">'+CR.map(([k,l])=>'<button data-c="'+k+'" class="'+(v===k?'on':'')+'">'+l+'</button>').join('')+'</div>'}
+function bindCrop(r){document.querySelectorAll('.crseg button').forEach(b=>b.onclick=()=>{const k=b.dataset.c,im=document.getElementById('base');
+  if(k==='orig')delete CROP[r.rel];else{const w=im.naturalWidth,h=im.naturalHeight,old=boxOf(r,w,h);
+   CROP[r.rel]={ar:k,b:k==='free'?(old||[.05,.05,.9,.9]):cropBox(w,h,k,old?[old[0]+old[2]/2,old[1]+old[3]*.42]:r.focus)}}
+  save();render();draw()});
+ const s=document.querySelector('.crseg');if(s)tipOn(s,()=>'<b>Crop</b>Pick a shape, then on the photo: drag inside the frame to move it, drag a corner or scroll to resize. Free lets the corners go anywhere.')}
+// crop on the photo: move inside the frame, resize from a corner or with the wheel, ratio kept unless Free
+function cropHit(r,e){const c=CROP[r.rel];if(!c||choice(r)==='original')return null;const im=document.getElementById('base'),cmp=document.getElementById('cmp');
+ const w=im.naturalWidth,h=im.naturalHeight,b=boxOf(r,w,h);if(!b)return null;const R=cmp.getBoundingClientRect(),x=(e.clientX-R.left)/R.width,y=(e.clientY-R.top)/R.height;
+ const tol=22/R.width,toly=22/R.height,cs=[[b[0],b[1],'a'],[b[0]+b[2],b[1],'b'],[b[0],b[1]+b[3],'c'],[b[0]+b[2],b[1]+b[3],'d']];
+ for(const [cx,cy,k] of cs)if(Math.abs(x-cx)<tol&&Math.abs(y-cy)<toly)return {mode:'corner',k,b0:b.slice(),w,h,R};
+ if(x>b[0]&&x<b[0]+b[2]&&y>b[1]&&y<b[1]+b[3])return {mode:'move',b0:b.slice(),w,h,R};return null}
+function cropSet(r,b){const c=CROP[r.rel];const x=Math.max(0,Math.min(1-b[2],b[0])),y=Math.max(0,Math.min(1-b[3],b[1]));
+ CROP[r.rel]={ar:arOf(c)==='orig'?'free':arOf(c),b:[+x.toFixed(4),+y.toFixed(4),+Math.min(1,b[2]).toFixed(4),+Math.min(1,b[3]).toFixed(4)]};drawCrop(r)}
+function cropDrag(r,g,dx,dy){const b=g.b0,fx=dx/g.R.width,fy=dy/g.R.height;
+ if(g.mode==='move'){cropSet(r,[b[0]+fx,b[1]+fy,b[2],b[3]]);return}
+ const L=g.k==='a'||g.k==='c',T=g.k==='a'||g.k==='b';let x0=b[0],y0=b[1],x1=b[0]+b[2],y1=b[1]+b[3];
+ if(L)x0=Math.max(0,Math.min(x1-.08,x0+fx));else x1=Math.min(1,Math.max(x0+.08,x1+fx));
+ if(T)y0=Math.max(0,Math.min(y1-.08,y0+fy));else y1=Math.min(1,Math.max(y0+.08,y1+fy));
+ const rr=ratioOf(arOf(CROP[r.rel]),g.w,g.h);
+ if(rr){const k=g.w/g.h;let cw=x1-x0,ch=cw*k/rr;if(T){y0=y1-ch;if(y0<0){y0=0;ch=y1;cw=ch*rr/k;if(L)x0=x1-cw;else x1=x0+cw}}else{y1=y0+ch;if(y1>1){y1=1;ch=1-y0;cw=ch*rr/k;if(L)x0=x1-cw;else x1=x0+cw}}}
+ cropSet(r,[x0,y0,x1-x0,y1-y0])}
+function cropWheel(r,e){const im=document.getElementById('base'),w=im.naturalWidth,h=im.naturalHeight,b=boxOf(r,w,h);if(!b)return;e.preventDefault();
+ const f=e.deltaY>0?1.04:1/1.04,cw=Math.max(.1,Math.min(1,b[2]*f)),ch=b[3]*cw/b[2];if(ch>1)return;
+ cropSet(r,[b[0]+(b[2]-cw)/2,b[1]+(b[3]-ch)/2,cw,ch]);clearTimeout(cropWheel.t);cropWheel.t=setTimeout(save,300)}
+let colT=null;
+const sl=(id,l,v,min,max)=>'<div class="sl" data-id="'+id+'"><span>'+l+'</span><input type="range" id="'+id+'" min="'+min+'" max="'+max+'" value="'+v+'"><output>'+v+'</output></div>';
+function colHTML(r){if(flat(r))return'';const c=COL[r.rel]||{};
+ const grp=gname=>SL.filter(x=>x[3]===gname).map(([k,l])=>sl('c'+k,l,c[k]||0,-100,100)).join('');
+ const more=MORE||SL.some(x=>x[3]==='more'&&(c[x[0]]|0)!==0);
+ return '<div class="sec">Adjust'+(colSet(c)?' &nbsp;<button class="link" id="colreset">Reset</button>':'')+'</div>'+
+  (LOOKS.length>1&&look(r)!=='natural'?sl('camt','Strength',amtOf(c),0,100):'<input type="hidden" id="camt" value="'+amtOf(c)+'"><output hidden></output>')+grp('main')+
+  '<details class="more" id="more"'+(more?' open':'')+'><summary>More</summary>'+grp('more')+'</details>'}
+function bindCol(r){const g=id=>document.getElementById(id);if(!g('camt'))return;
+ const mo=g('more');if(mo)mo.ontoggle=()=>{MORE=mo.open};const ids=['camt',...SL.map(([k])=>'c'+k)];
+ const old=COL[r.rel]||{};let clipK=null;
+ const upd=e=>{const c={amt:+g('camt').value};SL.forEach(([k])=>{const v=+g('c'+k).value;if(v)c[k]=v});OLDK.forEach(k=>{if(old[k])c[k]=old[k]});if(c.amt>=100)delete c.amt;
+  clipK=e&&e.target&&(e.target.id==='cwhites'||e.target.id==='cblacks')?e.target.id.slice(1):null;
+  if(colSet(c))COL[r.rel]=c;else delete COL[r.rel];ids.forEach(id=>g(id).nextElementSibling.value=g(id).value);save();
+  clearTimeout(colT);colT=setTimeout(()=>{const b=g('base');if(!b)return;const cc=clipK?Object.assign({},COL[r.rel]||{},{clip:clipK}):COL[r.rel];
+   if(colSet(cc)||clipK)coloured(shown(r),cc||{},u=>b.src=u,TH[r.i].b);else b.src=shown(r)},40)};
+ ids.forEach(id=>{g(id).oninput=upd;g(id).onchange=()=>{render();draw()};g(id).ondblclick=()=>{g(id).value=id==='camt'?100:0;upd();render();draw()}});
+ if(g('colreset'))g('colreset').onclick=()=>{delete COL[r.rel];save();render();draw()};
+ if(g('camt').type==='range')tipOn(g('camt'),()=>'<b>Strength</b>How much of the look: 0 is your photo with only the fixes and sliders, 100 the full look. Double-click a slider to reset it.');
+ SL.forEach(([k,l,t])=>tipOn(g('c'+k),()=>'<b>'+l+'</b>'+t))}
+function gestures(r){const cmp=document.getElementById('cmp'),over=document.getElementById('over'),top=document.getElementById('top'),h=document.getElementById('h');
+ // the photo only compares, crops and shows the original; the sliders live in the side panel
+ const cropping=!!CROP[r.rel]&&choice(r)!=='original';   // while a crop is set, the photo is for framing: no split
+ h.style.display=cropping?'none':'';
+ let split=cropping?0:window.__split==null?.5:window.__split;
+ const set=f=>{split=f;if(!cropping)window.__split=f;const w=cmp.clientWidth;over.style.width=(f*w)+'px';top.style.width=w+'px';top.style.height=cmp.clientHeight+'px';h.style.left=(f*w-1)+'px'};
+ document.getElementById('base').onload=()=>set(split);setTimeout(()=>set(split),30);
+ let st=null,t=null;
+ cmp.onpointerdown=e=>{e.preventDefault();cmp.setPointerCapture(e.pointerId);const b=cmp.getBoundingClientRect();
+  const cg=cropHit(r,e),onHandle=!cg&&!cropping&&Math.abs(e.clientX-(b.left+split*b.width))<18;
+  st={x:e.clientX,y:e.clientY,mode:onHandle?'split':cg?'crop':null,cg,s0:split};
+  if(!onHandle&&!cg)t=setTimeout(()=>{if(st&&!st.mode){st.mode='hold';set(1)}},220)};
+ cmp.onpointermove=e=>{if(!st)return;const dx=e.clientX-st.x,dy=e.clientY-st.y,b=cmp.getBoundingClientRect();
+  if(st.mode==='split'){set(Math.max(0,Math.min(1,(e.clientX-b.left)/b.width)));return}
+  if(st.mode==='crop')cropDrag(r,st.cg,dx,dy)};
+ const end=()=>{clearTimeout(t);if(!st)return;const m=st.mode,s0=st.s0;st=null;
+  if(m==='hold')set(s0);if(m==='crop')save()};
+ cmp.onpointerup=end;cmp.onpointercancel=end;cmp.onwheel=e=>{if(CROP[r.rel]&&choice(r)!=='original')cropWheel(r,e)}}
+function setLook(r,k){loadLook(k,()=>{if(k===DL)delete LK[r.rel];else LK[r.rel]=k;if(flat(r))delete C[r.rel];save();render();if(cur)draw()})}
+function step(d){const l=items.filter(vis);let k=l.indexOf(cur);k=Math.max(0,Math.min(l.length-1,k+d));cur=l[k];draw()}
+document.getElementById('vclose').onclick=()=>{V.classList.remove('open');cur=null};
+document.getElementById('vprev').onclick=()=>step(-1);document.getElementById('vnext').onclick=()=>step(1);
+document.addEventListener('keydown',e=>{if(e.key===' '&&!cur){e.preventDefault();if(!peek){peek=true;render()}return}
+ if(!cur)return;if(e.key==='Escape'){V.classList.remove('open');cur=null}else if(e.key==='ArrowRight')step(1);else if(e.key==='ArrowLeft')step(-1);
+ else if(/^[1-9]$/.test(e.key)&&LOOKS[+e.key-1])setLook(cur,LOOKS[+e.key-1].id);
+ else{const k={e:'edit',s:'nostraighten',o:'original',x:'discard'}[e.key.toLowerCase()];if(k&&(k!=='nostraighten'||cur.straightened)){if(k==='edit')delete C[cur.rel];else C[cur.rel]=k;save();render();draw()}}});
+document.addEventListener('keyup',e=>{if(e.key===' '&&peek){peek=false;render()}});
+tipOn(document.getElementById('exp'),()=>'<b>Apply</b>Saves your choices and moves the photos you discarded here to '+DN+'. Never deletes. Then tell Claude “done” for the finished photos.');
+const LM=document.getElementById('lookmenu'),LB=document.getElementById('lookbtn');
+tipOn(LB,()=>LM.classList.contains('open')?'':'<b>Look</b>The style for the whole shoot. A photo you gave its own look keeps it.');
+function lookMenu(){LM.innerHTML=LOOKS.map(l=>'<button data-l="'+l.id+'" class="'+(l.id===DL?'on':'')+'">'+esc(l.name)+'<small>'+esc(l.desc)+'</small></button>').join('');
+ const b=LB.getBoundingClientRect();LM.style.left=Math.min(b.left,innerWidth-310)+'px';
+ LM.querySelectorAll('button').forEach(x=>x.onclick=()=>{const k=x.dataset.l;LM.classList.remove('open');loadLook(k,()=>{DL=k;for(const p in LK)if(LK[p]===DL)delete LK[p];save();render()})})}
+LB.onclick=e=>{e.stopPropagation();if(LOOKS.length<2)return;lookMenu();LM.classList.toggle('open');tip.style.opacity=0};document.addEventListener('click',e=>{if(!LM.contains(e.target))LM.classList.remove('open')});
+const EXP=document.getElementById('exp'),CAN=!!window.showDirectoryPicker;
+const PICK='Choose a <b>Look</b> for the whole shoot. Click a photo to adjust it, crop it or discard it.';
+const GUIDE=fsGuide(document.getElementById('guide'),'Step 2 · Edit',()=>!CAN?PICK+' Then press <b>Save choices</b>.':
+ !FS.h?'First press <b>Connect folder</b> at the top right and pick your Photo Studio folder.':PICK+' Then press <b>Apply</b>.');
+const note=(h,cls)=>GUIDE.say(h,cls);
+const DONE='Tell Claude <b>done</b> and the finished photos are made. <button id="ncopy">Copy “done”</button>';
+const bindDone=()=>{const b=document.getElementById('ncopy');if(b)b.onclick=()=>{navigator.clipboard&&navigator.clipboard.writeText('done');b.textContent='Copied'}};
+const dl=()=>{const b=new Blob([decText()],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='edit_decisions.json';a.click();
+ note('This browser can’t save into your folder, so your choices were downloaded as <b>edit_decisions.json</b>. Send that file to Claude and say <b>done</b>. Chrome and Edge save from this page.')};
+const outPath=rel=>{const m=rel.match(/^(.*?)(\.[^./]+)?$/),st=m[1];return (/_e$/i.test(st)?st:st+'_e')+'.jpg'};   // = outrel() in pipeline.py
+const movePairs=()=>{const l=[],seen=new Set(),add=(a,b)=>{if(!seen.has(a)){seen.add(a);l.push([a,b])}};
+ items.filter(r=>choice(r)==='discard').forEach(r=>{[r.rel,...(r.companions||[])].forEach(p=>add(psJoin(P.src,p),psJoin(P.discard,psFlat(P,p))));
+  add(psJoin(P.edited,outPath(r.rel)),psJoin(P.discard,(P.flat?'edited':P.edited)+'/'+outPath(r.rel)))});return l};
+let armed=null;
+PILL=fsPill(document.getElementById('fspill'),()=>{GUIDE.refresh();fsWrite(P.work+'/edit/edit_decisions.json',decText()).catch(()=>{})});
+if(!CAN)EXP.textContent='Save choices';
+EXP.onclick=async()=>{if(!CAN){dl();return}
+ if(!FS.h){note('Connect your Photo Studio folder first: press <b>Connect folder</b> and pick the folder that contains “'+psName(P.src)+'”.');document.getElementById('fspill').click();return}
+ const n=items.filter(r=>choice(r)==='discard').length;
+ try{await fsWrite(P.work+'/edit/edit_decisions.json',decText())}catch(e){note('Your choices could not be saved: '+esc(e.message)+'. Check that the folder is still connected and try again.','err');return}
+ if(!n){note('Saved. '+DONE,'ok');bindDone();return}
+ if(!armed){EXP.textContent='Move '+n+' to '+DN+'?';note('Press the blue button again to save and move them. Nothing is deleted.');armed=setTimeout(()=>{armed=null;EXP.textContent='Apply';note(null)},5000);return}
+ clearTimeout(armed);armed=null;EXP.textContent='Moving…';EXP.disabled=true;
+ try{const r=await fsApply(movePairs(),'edit',P.work);
+  note('Saved, and moved '+n+' discarded photo'+(n===1?'':'s')+' to '+DN+'; nothing was deleted. <button id="nundo">Undo</button><br>'+DONE,'ok');
+  document.getElementById('nundo').onclick=async()=>{const b=await fsUndo('edit',P.work);note('Put back '+b+' files.','ok')};bindDone()}
+ catch(e){note('Stopped, nothing was lost: '+esc(e.message)+'. Check that the folder is still connected and try again.','err')}EXP.disabled=false;EXP.textContent='Apply'};
+if(!items.length)document.getElementById('g').innerHTML='<p style="color:var(--muted)">No photos to edit in this shoot.</p>';else render();
+[...new Set([DL,...Object.values(LK)])].filter(k=>!LOADED[k]).forEach(k=>loadLook(k,render));
+Object.keys(D.lookfiles||{}).forEach(k=>loadLook(k,()=>{if(cur)draw()},true));   // every look in the background, so each tile shows this photo in that look
+</script></body></html>

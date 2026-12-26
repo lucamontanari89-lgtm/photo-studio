@@ -1,0 +1,42 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>iCloud albums</title><style>
+/*__UI_CSS__*/
+body{font-size:15px}main{max-width:980px;margin:0 auto;padding:48px 20px 60px}
+.back{color:var(--accent);font-size:14px}
+h1{font-size:30px;font-weight:700;letter-spacing:-.02em;margin:10px 0 0}.sub{color:var(--muted);margin:4px 0 18px;font-size:14px}
+.guide{padding:14px 18px;border-radius:14px;font-size:15px}
+h2{font-size:13px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;margin:30px 0 10px}
+.note{color:var(--muted);font-size:13.5px;margin:0 0 12px}
+.card{background:var(--panel);border-radius:14px;margin-bottom:8px;overflow:hidden}
+.row{display:flex;align-items:center;gap:14px;padding:14px 18px;cursor:pointer;width:100%;text-align:left}
+.row .t{flex:1;min-width:0}.row .t b{display:block;font-weight:600}.row small{color:var(--muted);font-size:13px}
+.strip{display:flex;gap:3px;flex:none}.strip img{width:44px;height:44px;object-fit:cover;border-radius:6px}
+.grid{display:none;grid-template-columns:repeat(auto-fill,minmax(108px,1fr));gap:4px;padding:0 18px 18px}.card.open .grid{display:grid}
+.ph{position:relative;aspect-ratio:1;border-radius:8px;overflow:hidden;background:var(--fill)}.ph img{width:100%;height:100%;object-fit:cover;display:block}
+.ph .why{position:absolute;left:0;right:0;bottom:0;padding:16px 6px 5px;font-size:10.5px;line-height:1.25;background:linear-gradient(transparent,rgba(0,0,0,.8));color:#eee}
+.del{border:1px solid var(--err-fg)}
+@media (max-width:640px){.strip{display:none}}
+</style></head><body><main>
+<a class="back" href="Photo%20Studio.html">‹ Photo Studio</a>
+<h1>iCloud albums</h1><div class="sub" id="sub"></div>
+<div class="guide" id="guide"></div>
+<div id="delwrap"><h2>To delete</h2>
+<p class="note">Recently Deleted on your phone keeps them for 30 days. Photo Studio never deletes them for you.</p>
+<div id="del"></div></div>
+<h2>Albums</h2>
+<p class="note">The same albums, with the same photos, as online. Open one to see what is in it.</p>
+<div id="albums"></div>
+</main><script>
+const D=__DATA__,T=__THUMBS__;
+const esc=t=>String(t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const img=n=>T[n]?'<img loading="lazy" src="data:image/jpeg;base64,'+T[n]+'" alt="">':'';
+document.getElementById('sub').textContent=D.albums.length+' albums · '+D.total+' photos'+(D.updated?' · as online on '+D.updated:'');
+const groups={};D.to_delete.forEach(d=>(groups[d.group||'To delete']=groups[d.group||'To delete']||[]).push(d));
+document.getElementById('delwrap').hidden=!D.to_delete.length;
+document.getElementById('guide').innerHTML='<b class="st">Last step · Albums</b><span>'+(D.to_delete.length?'Nothing to press here. To finish, open the album <b>To delete</b> on your phone, select all and delete.':
+ 'Nothing to do: your albums are up to date.')+'</span>';
+document.getElementById('del').innerHTML=Object.entries(groups).map(([g,ds])=>'<div class="card del open"><div class="row"><span class="t"><b>'+esc(g)+'</b><small>'+ds.length+' photos</small></span></div><div class="grid">'+
+ ds.map(d=>'<div class="ph">'+img(d.name)+'<span class="why">'+esc(d.why||'')+'</span></div>').join('')+'</div></div>').join('');
+document.getElementById('albums').innerHTML=D.albums.map(a=>'<div class="card"><button class="row"><span class="t"><b>'+esc(a.name)+'</b><small>'+a.files.length+' photos'+(a.from?' · '+a.from+(a.to&&a.to!==a.from?' – '+a.to:''):'')+'</small></span><span class="strip">'+a.files.slice(0,6).map(img).join('')+'</span></button><div class="grid">'+
+ a.files.map(n=>'<div class="ph">'+img(n)+'</div>').join('')+'</div></div>').join('')||'<p class="note">No albums yet.</p>';
+document.addEventListener('click',e=>{const t=e.target.closest('.row');if(t)t.closest('.card').classList.toggle('open')});
+</script></body></html>

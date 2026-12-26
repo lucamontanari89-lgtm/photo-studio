@@ -1,0 +1,14 @@
+{
+  "name": "photo-studio",
+  "version": "0.20.0",
+  "description": "Cull and edit your photos with Claude: recommendations by your own rules, simple pages in a folder on your computer, natural darktable looks. Never deletes a photo.",
+  "author": {
+    "name": "Photo Studio"
+  },
+  "keywords": [
+    "photography",
+    "culling",
+    "editing",
+    "darktable"
+  ]
+}

@@ -1,0 +1,84 @@
+{
+ "version": "0.18.0",
+ "flags": {
+  "07/IMG_0300.jpg": [
+   "HARSH"
+  ],
+  "07/IMG_0301.jpg": [
+   "HAZE"
+  ],
+  "08/IMG_0001_copy.jpg": [
+   "DUP_EXACT"
+  ],
+  "08/IMG_0200.jpg": [],
+  "08/IMG_0201.jpg": [
+   "TILT"
+  ],
+  "08/IMG_0202.jpg": [],
+  "08/IMG_0203.jpg": [
+   "HAZE"
+  ],
+  "08/WhatsApp_Image.jpg": [
+   "DUP_COPY",
+   "NO_EXIF"
+  ],
+  "09/IMG_0001.jpg": [],
+  "09/IMG_0002.jpg": [],
+  "09/IMG_0003.jpg": [
+   "BLUR"
+  ],
+  "09/IMG_0004.jpg": [
+   "MOTION?",
+   "SOFT"
+  ],
+  "09/IMG_0005.jpg": [
+   "NOISE"
+  ],
+  "09/IMG_0006.jpg": [
+   "FOCUS_BEHIND"
+  ],
+  "09/IMG_0007.jpg": [
+   "SOFT"
+  ],
+  "09/IMG_0100.jpg": [],
+  "09/IMG_0101.jpg": [
+   "EYES_CLOSED"
+  ],
+  "09/IMG_0400.jpg": [
+   "DUP_COPY",
+   "UNDER"
+  ],
+  "09/IMG_0401.jpg": [],
+  "09/IMG_0402.jpg": [
+   "BLOWN",
+   "OVER"
+  ],
+  "09/IMG_0403.jpg": [
+   "ACCIDENT",
+   "UNDER"
+  ],
+  "09/IMG_0404.jpg": [
+   "FINGER?",
+   "HARSH"
+  ],
+  "09/IMG_0405.jpg": [
+   "HARSH"
+  ],
+  "09/IMG_0500.jpg": [
+   "SHAKE_RISK"
+  ],
+  "09/IMG_0600.jpg": [
+   "DOCUMENT"
+  ],
+  "09/IMG_0700.jpg": [],
+  "09/IMG_0701.jpg": [],
+  "09/IMG_0702.jpg": [],
+  "09/IMG_0710.jpg": [],
+  "09/IMG_E0001.jpg": [
+   "EDITED_PAIR"
+  ],
+  "09/Screenshot_2026.png": [
+   "SCREENSHOT"
+  ]
+ }
+}

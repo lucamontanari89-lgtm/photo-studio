@@ -1,0 +1,60 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Photo Studio</title><style>
+/*__UI_CSS__*/
+body{font-size:15px}main{max-width:760px;margin:0 auto;padding:48px 20px 40px}
+h1{font-size:30px;font-weight:700;letter-spacing:-.02em;margin:0 0 20px}
+.guide{padding:14px 18px;border-radius:14px;font-size:15px;align-items:center}.guide .primary{margin:0;text-decoration:none;color:#fff}
+.how{margin:10px 2px 28px;font-size:13.5px}.how a{color:var(--accent)}
+h2{font-size:13px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;margin:0 0 10px}
+.shoot{display:flex;align-items:center;gap:16px;padding:12px;background:var(--panel);border-radius:14px;margin-bottom:8px}
+.shoot:hover{outline:1px solid var(--line)}
+.shoot img,.shoot .ph0{width:84px;height:63px;border-radius:9px;object-fit:cover;flex:none;background:var(--fill)}
+.shoot .t{flex:1;min-width:0}.shoot .t b{display:block;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.shoot .t small{color:var(--muted);font-size:13px}
+.shoot .go{padding:7px 16px;border-radius:9px;font-weight:600;font-size:13.5px;flex:none;background:var(--fill)}.shoot.wait .go{background:var(--accent);color:#fff}
+.none{color:var(--muted);padding:8px 2px}
+.foot{margin-top:28px;color:var(--faint);font-size:12.5px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}.foot a{color:var(--accent)}
+</style></head><body><main>
+<h1>Photo Studio</h1>
+<div class="guide" id="inbox"></div>
+<p class="how"><a href="Start%20here.html">How it works</a></p>
+<a class="shoot" id="albums" href="4 iCloud albums.html" hidden><span class="ph0"></span><span class="t"><b>iCloud albums</b><small id="albsum"></small></span><span class="go">Open</span></a>
+<h2>Shoots</h2><div id="list"></div>
+<div class="foot"><span>photo-studio <span id="ver"></span> · <a href="Where%20your%20photos%20go.html">Where your photos go</a></span><button class="fspill" id="fspill"></button></div>
+</main><script>
+/*__FOLDER_JS__*/
+const H=__DATA__,[IN,KP,DS,ED,WK]=H.names;
+document.getElementById('ver').textContent=H.version;
+let rows=H.rows.map(r=>Object.assign({},r)),inbox=0,live=false;
+const esc=t=>String(t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+/* where a shoot stands: [status line, page to open, is it waiting for the user] */
+function stand(r){const has=p=>(r.pages||[]).includes(p),n=(x,w)=>x+' '+w+(x===1?'':'s');
+ if(r.e)return [n(r.e,'finished photo')+(r.i?' · in iCloud'+(r.i.album?', album “'+esc(r.i.album)+'”':''):''),has('2 Edit.html')?'2 Edit.html':null,false];
+ if(has('2 Edit.html'))return [r.saved?'Edit saved. Tell Claude “done” for the finished photos.':'Edit: '+(r.k!==undefined?n(r.k,'photo'):'your photos')+' waiting for you','2 Edit.html',!r.saved];
+ if(r.applied)return ['Cull done: '+n(r.k||0,'photo')+' selected. Tell Claude “done” for the Edit page.','1 Cull.html',false];
+ if(has('1 Cull.html'))return ['Cull: waiting for you','1 Cull.html',true];
+ return [live?'Claude is preparing this shoot':'',null,false]}
+/* the guide: the one thing to do now */
+const NEW='New here? Read <a href="Start%20here.html">Start here</a>.';
+function draw(){const el=document.getElementById('inbox'),w=rows.find(r=>stand(r)[2]),t=rows.find(r=>/Tell Claude/.test(stand(r)[0])),first=!rows.length;
+ el.className='guide';
+ el.innerHTML=!live&&window.showDirectoryPicker&&!FS.h?'<span>First, connect your Photo Studio folder.'+(first?' '+NEW:'')+'</span><button class="primary" onclick="document.getElementById(\'fspill\').click()">Connect folder</button>':
+  inbox?'<span><b>'+inbox+' new photo'+(inbox===1?'':'s')+'</b> in '+IN+'. Tell Claude <b>new photos</b> and a name for the shoot.</span>':
+  w?'<span>Next: <b>'+esc(w.s.slice(11))+'</b>. '+esc(stand(w)[0])+'. Press <b>Continue</b> below.</span>':
+  t?'<span><b>'+esc(t.s.slice(11))+'</b>: '+esc(stand(t)[0]).replace('“done”','<b>done</b>')+'</span>':
+  '<span>Nothing is waiting. Put new photos into <b>'+IN+'</b>, then tell Claude <b>new photos</b>.'+(first?' '+NEW:'')+'</span>';
+ document.getElementById('list').innerHTML=rows.length?rows.map(r=>{const [st,pg,wait]=stand(r),base=encodeURI(WK+'/'+r.s+'/');
+  return '<a class="shoot'+(wait?' wait':'')+'"'+(pg?' href="'+base+encodeURI(pg)+'"':'')+'><img src="'+base+'cover.jpg" alt="" onerror="this.outerHTML=\'<span class=ph0></span>\'">'+
+   '<span class="t"><b>'+esc(r.s.slice(11))+'</b><small>'+new Date(r.s.slice(0,10)+'T12:00').toLocaleDateString('en-GB',{day:'numeric',month:'long',year:'numeric'})+(st?' · '+st:'')+'</small></span>'+
+   (pg?'<span class="go">'+(wait?'Continue':'Open')+'</span>':'')+'</a>'}).join(''):'<div class="none">No shoots yet.</div>'}
+async function read(){const cnt=async p=>{try{return await fsCount(await fsDir(p),false)}catch(e){return 0}};
+ const names=[];try{for await(const [k,v] of (await fsDir(WK)).entries())if(v.kind==='directory'&&/^\d{4}-\d\d-\d\d /.test(k))names.push(k)}catch(e){}
+ names.sort().reverse();const fresh=[];
+ for(const s of names){const r={s,pages:[]},w=WK+'/'+s;
+  try{for await(const [k] of (await fsDir(w)).entries())if(/\.html$/.test(k))r.pages.push(k)}catch(e){}
+  try{r.i=JSON.parse(await fsRead(w+'/work/icloud.json'))}catch(e){}
+  try{const log=JSON.parse(await fsRead(w+'/work/page_moves_cull.json'));r.applied=!log.undone}catch(e){}
+  r.saved=await fsExists(w+'/work/edit/edit_decisions.json');
+  r.k=await cnt(KP+'/'+s);r.d=await cnt(DS+'/'+s);r.e=await cnt(ED+'/'+s);fresh.push(r)}
+ rows=fresh;inbox=await cnt(IN);live=true;draw()}
+if(H.albums){document.getElementById('albums').hidden=false;document.getElementById('albsum').textContent=H.albums}
+fsPill(document.getElementById('fspill'),read);draw();
+</script></body></html>

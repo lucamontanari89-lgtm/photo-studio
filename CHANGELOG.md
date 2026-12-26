@@ -1,0 +1,28 @@
+# Changes
+
+- **0.20.0** Asks first, aims for a number, marks discards for other apps.
+  **Added:** Claude asks once before copying any photo into its workspace, and the scan refuses until the
+  OK is in `settings.json` (`cull_assist.py agree`; the sample needs none); "keep about N": Claude aims for
+  the number and the Cull page shows it beside the live count; optional `.xmp` sidecars for discards
+  (`"sidecars": true`), rejected with Claude's reason, read by darktable and digiKam, taken back by Undo
+  unless another app changed them. **Fixed:** darktable's `photo.jpg.xmp` now travels with its photo.
+- **0.19.0** Every working page says what to do now. **Added:** a guide line under the top bar of the
+  Home, Cull, Edit and albums pages, following the page's state (connect the folder, check the picks,
+  confirm, tell Claude done); `Start here.html` in the studio folder, the whole flow for a new user.
+  **Removed:** the separate note box under the top bar (Apply's result now shows in the guide line), the
+  "How it works" panel on the home page (now a link to Start here), the repeated To delete instructions
+  on the albums page.
+- **0.18.0** Made ready to share, by subtraction.
+  **Removed:** everything about one person (names, places, shoots, taste) from the code and the skill: it
+  now lives in the user's own `settings.json`, `taste.md` and `NOTES.md`; RAW decoding; tips written for one
+  camera model; taste learning (`learn`, `taste.json`); the albums proposal mode and `library.py`; the
+  rename tool and old folder names; the shoot page; stars, the labels panel and raw measurements on the
+  Cull page; the Straightened and Kept original filters and the "cooler" captions on the Edit page; the
+  per-page version labels; GPS in the test pictures, and the test pictures without a clear licence.
+  **Changed:** one shared style for every page, following the system's light or dark mode, usable on a
+  laptop or a tablet; similar photos collapse behind the selected one; the large view shows the real photo
+  from the folder; each look tile shows the photo in that look; Apply says what it did, offers Undo and
+  the next step; browsers that can't save into a folder download a choices file; photographed documents are
+  blurred and never edited; a "Where your photos go" page; the albums page is a read-only mirror. The plugin
+  no longer describes how to work with any online photo service.
+- **0.17.0 and earlier** Private versions.
