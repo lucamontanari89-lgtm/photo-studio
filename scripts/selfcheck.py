@@ -264,6 +264,15 @@ def _rubbish_checks(base):
     c = IC.copies(st, bk, sh)
     if c["ok"] or c["missing"] != [mv["keep.jpg"]] or c["different"] != [mv["only.jpg"]] or go(c, (3, 1))["to_delete"]:
         f.append("rubbish: a missing or damaged backup copy went unnoticed %s" % c)
+    bad, new = bk / mv["only.jpg"], base / "new_disk"
+    c = IC.copies(st, bk, sh, copy=True)                 # adds the missing one, to Archive; the damaged one is reported, not replaced
+    if c["missing"] or c["different"] != [mv["only.jpg"]] or bad.read_bytes()[:1] != b"?" or not (bk / "7 Archive" / sh / "keep.jpg").exists():
+        f.append("backup: should add what is missing and never replace a file %s" % c)
+    new.mkdir()
+    c = IC.copies(st, new, sh, copy=True)
+    got = sorted(p.relative_to(new).as_posix() for p in new.rglob("*") if p.is_file())
+    if not c["ok"] or got != sorted(["3 Finished/%s/keep_e.jpg" % sh] + ["7 Archive/%s/%s" % (sh, n) for n in ("b_twin.jpg", "keep.jpg", "only.jpg")]):
+        f.append("backup: a new backup should hold Finished and Archive only %s %s" % (c, got))
     return f
 
 
