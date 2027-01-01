@@ -12,8 +12,8 @@ everything moves, with a count check and Undo.
 ## Rules
 
 - **Build by subtraction.** Before adding a control, a step or a file, look for one to remove.
-- **Never delete.** Discards move to `8 Discarded`. Never remove or overwrite a user's photo. What may really go
-  is only ever a list (After Finished); the user does every removal.
+- **Never delete.** What is not kept moves to `7 Archive`; exact copies and failed shots to `8 To delete`, which only
+  the user empties. Never remove or overwrite a user's photo.
 - **Claude or Muse.** This skill is written for Claude. Another assistant reads its own name wherever it says
   Claude and passes `--assistant <name>` to `agree`, `scan` and `edit_assist.py run`. Muse also follows
   `references/muse.md`. Claude passes `--assistant Claude`, so a studio last used with Muse switches back.
@@ -42,7 +42,8 @@ everything moves, with a count check and Undo.
   1 Inbox/                   new photos go here; the cull's Apply empties it
   2 Selected/<shoot>/        the keepers, flat names (sub-folders become a prefix)
   3 Finished/<shoot>/        finished photos, <name>_e.jpg
-  8 Discarded/<shoot>/       everything discarded, in the cull or the edit
+  7 Archive/<shoot>/         good originals: what was not kept and, after Finished, what was. For the backup disk
+  8 To delete/<shoot>/       exact copies and failed shots (the page decides, below). Only the user empties it
   9 Studio files/<shoot>/    1 Cull.html, 2 Edit.html (+ edit_looks/), cover.jpg, work/
   9 Studio files/settings.json, taste.md, NOTES.md
 ```
@@ -102,7 +103,7 @@ offered: say so in one sentence.
    - `why`: one plain sentence a friend would say ("Eyes closed; photo 14 has the same smile, sharp").
      Refer to other photos by the number shown on the page. Never paste measurements.
    - `fix` on every discard: what to do differently next time, consistent with `taste.md`.
-   - `"record"` for screenshots and other non-photographs: the page sends them to Discarded unless kept.
+   - `"record"` for screenshots and other non-photographs: the page sends them to the archive unless kept.
    - `"private": true` for any photographed document with personal data (ID, health or bank cards,
      letters, tickets with names): it is blurred on every page and never edited. When unsure, mark it.
    - **A number from the user** ("keep about 20"): aim for it, by the same rules. Never drop a real
@@ -115,7 +116,11 @@ offered: say so in one sentence.
    The home page lists the shoot folders it finds in the local studio: create empty folders for the
    user's other shoots first so none disappears.
    If `recommend` prints a gap in the dates of a monthly shoot, pass it on in one line.
-5. The user reviews and presses Apply (keepers → `2 Selected/<shoot>`, the rest → `8 Discarded/<shoot>`).
+5. The user reviews and presses Apply (keepers → `2 Selected/<shoot>`, the rest →
+   `7 Archive/<shoot>`). Only these go to `8 To delete/<shoot>`: an exact copy of a kept photo; a photo the scan found
+   dark, blurred, accidental or with eyes closed, that Claude also discarded, when another photo of its scene is
+   kept. So never mark "discard" an heirloom or a photo `taste.md` protects. A moment's only photo is always archived.
+   Older shoots have `8 Discarded` instead: leave it as it is.
 
 Tie-breakers between near-equal frames: `references/canon-cull.md`.
 
@@ -131,7 +136,7 @@ Tie-breakers between near-equal frames: `references/canon-cull.md`.
    `edit_assist.py touch touch.json --studio <studio> --shoot "<shoot>"` (no re-render). The same move
    for a whole series so it matches. `why` is the caption the user reads: plain words. Most photos need nothing.
 3. Commit `2 Edit.html`, `edit_looks/*.js`, `cover.jpg`, `Photo Studio.html`, `work/edit/edit_index.json`.
-4. The user picks looks, adjusts, crops, and presses Apply (edit discards move to Discarded).
+4. The user picks looks, adjusts, crops, and presses Apply (edit discards move to Archive).
 
 **Looks** (darktable styles, `looks/LOOKS.md`): Natural (default: the photo as the camera made it, with
 only fixes and sliders), Classic chrome (documentary), Nostalgic neg (amber highlights, soft shadows),
@@ -151,14 +156,17 @@ When the user says done: stage `work/edit/edit_decisions.json`, then
 Finished photos are `<name>_e.jpg`, carry their capture date and the tag "photo-studio <version>", so
 a finished photo that comes back into the inbox is recognised and not judged again.
 
+Then move the originals out of view: `icloud.py archive <studio> --shoot "<shoot>"` on the user's computer (it needs
+only Python) moves them from Selected to Archive once every one has a finished copy; `--undo` brings them back to edit
+again. In view stays `3 Finished`. `7 Archive` and `3 Finished` are what the user copies to the unplugged backup disk.
+
 **After Finished (only if the user keeps their photos in an online library).** `icloud.py plan` lists,
 from a listing of that library, the finished photos to send and two lists. `to_archive`: originals with a
-finished copy and ordinary discards, which belong on the user's backup disk. `to_delete`: only exact copies and
-clear technical failures whose scene has a better photo kept. Nothing is listed for deletion, and nothing in
+finished copy and the rest of the archive. `to_delete`: what Apply put in `8 To delete`. Nothing is listed for deletion, and nothing in
 `to_archive` should leave the library, until 30 days after the cull and until `icloud.py copies <studio>
 <backup folder> --shoot "<shoot>" --out copies.json` says OK (pass it to `plan --copies`). Run `copies` on the
 user's computer, where both disks are; it needs only Python. Say what `waiting_for` holds in one line.
-Heirlooms and anything `taste.md` protects come off the list. `icloud.py dupes` finds exact duplicates. These are lists for the
+`icloud.py dupes` finds exact duplicates. These are lists for the
 user. The plugin never uploads, never signs in and never deletes; sending photos or making albums
 online is the user's own step.
 

@@ -11,7 +11,8 @@ whatever sends photos to an online library, or makes albums there, happens outsi
           have a finished copy; they belong on the backup disk, then can leave the library. A name is
           never proof: two cameras reuse IMG_0001, so a match needs the same size in bytes or the same
           capture time to the second.
-  copies  one shoot's Selected, Finished and Discarded against the backup disk, file by file (sha256).
+  copies  one shoot's Selected, Finished and Archive against the backup disk, file by file (sha256).
+  archive after Finished: the originals move from Selected to Archive (--undo brings them back to edit again).
   dupes   exact duplicates in a folder listing: same size first, then the same content (sha1 of staged
           copies). Keeps the oldest name of each group.
   albums  build '4 iCloud albums.html': a read-only mirror of the albums as they are online (from an albums
@@ -33,62 +34,40 @@ def _stem(name):
 
 
 GRACE_DAYS = 30
-FAILED = {"BLUR": "blurred", "ACCIDENT": "an accidental shot", "EYES_CLOSED": "eyes closed"}
+FAILED = {"BLUR": "blurred", "UNDER": "too dark", "ACCIDENT": "an accidental shot", "EYES_CLOSED": "eyes closed"}
 
 
 def rubbish(work):
-    """{inbox name: why} of the discards that may really go: exact copies of a photo that stays, and technical
-    failures the assistant and the owner both discarded while another photo of the same scene was kept.
-    Anything else is never listed: the only photo of a moment stays, however bad."""
+    """{inbox name: why} of what the Cull page's Apply put in "8 To delete" (the page decides, see junk() in cull.html)."""
     work, f = Path(work), Path(work) / "page_moves_cull.json"
-    if not f.exists():
-        return {}
-    items = json.loads((work / "index.json").read_text(encoding="utf-8"))["items"]
-    log = json.loads(f.read_text(encoding="utf-8"))
+    log = json.loads(f.read_text(encoding="utf-8")) if f.exists() else {"moves": []}
     if log.get("undone"):
         return {}
-    inbox = lambda s: s.split("/", 1)[1] if s.startswith(S_.INBOX + "/") else s
-    gone = {inbox(s) for s, d in log["moves"] if d.startswith(S_.DISCARD + "/")}
-    kept = {inbox(s) for s, d in log["moves"] if d.startswith(S_.KEEP + "/")}
-    dec = work / "edit" / "edit_decisions.json"            # a photo discarded later, in the edit, is not a kept one
-    cut = {r for r, c in json.loads(dec.read_text(encoding="utf-8")).get("choice", {}).items() if c == "discard"} if dec.exists() else set()
-    kept = {r for r in kept if S_.flat(r) not in cut}
-    scenes = {it.get("stack") for it in items if it["rel"] in kept and it.get("stack") is not None}
-    by_i, out = {it.get("i"): it for it in items}, {}
-    for it in items:
-        bad = [FAILED[x] for x in it.get("flags", []) if x in FAILED]
-        if it["rel"] in gone and bad and it.get("rec") == "discard" and it.get("stack") in scenes and not it.get("private"):
-            out[it["rel"]] = bad[0] + ", and a better photo of the same scene was kept"
-    for it in items:
-        orig = by_i.get(it.get("dup_of"))
-        if it["rel"] in gone and "DUP_EXACT" in it.get("flags", []) and orig and orig["rel"] in kept:
-            out[it["rel"]] = "exact copy of %s, which was kept" % orig["rel"]
+    went = {s.split("/", 1)[1] for s, d in log["moves"] if d.startswith(S_.DELETE + "/")}
+    out = {}
+    for it in json.loads((work / "index.json").read_text(encoding="utf-8"))["items"]:
+        if it["rel"] in went:
+            bad = next((FAILED[x] for x in it["flags"] if x in FAILED), None)
+            out[it["rel"]] = "exact copy of a kept photo" if "DUP_EXACT" in it["flags"] or not bad else bad + "; a better photo of the same scene was kept"
     return out
 
 
 def copies(studio, backup, shoot):
-    """Is every photo of the shoot that matters also on the backup disk, with the same content? Rubbish may be missing."""
+    """Is every photo of the shoot that matters also on the backup disk, with the same content, in whatever
+    folder? "8 To delete" is not checked: it does not need a copy."""
     studio, backup, sha = Path(studio), Path(backup), lambda p: hashlib.sha256(p.read_bytes()).hexdigest()
     if studio.resolve() == backup.resolve() or not backup.is_dir():
         raise SystemExit("the backup must be another folder that exists, on another disk")
-    work = S_.local_dirs(studio, shoot)[0]
-    f = work / "page_moves_cull.json"
-    junk = rubbish(work)
-    moved = dict(json.loads(f.read_text(encoding="utf-8"))["moves"]) if f.exists() else {}
-    skip = {moved.get(S_.INBOX + "/" + r) for r in junk}
-    n, missing, different = 0, [], []
-    for top in (S_.KEEP, S_.EDITED, S_.DISCARD):
-        for p in sorted((studio / top / shoot).rglob("*")):
-            rel = p.relative_to(studio).as_posix()
-            if not p.is_file() or rel in skip:
-                continue
-            n += 1
-            q = backup / rel
-            if not q.is_file():
-                missing.append(rel)
-            elif q.stat().st_size != p.stat().st_size or sha(q) != sha(p):
-                different.append(rel)
-    return {"shoot": shoot, "checked": n, "missing": missing, "different": different, "ok": bool(n) and not missing and not different}
+    tops = (S_.KEEP, S_.EDITED, S_.ARCHIVE, S_.OLD_DISCARD)
+    files = lambda root: [p for t in tops for p in sorted((root / t / shoot).rglob("*")) if p.is_file()]
+    there = files(backup)
+    have, names = {sha(p) for p in there}, {p.name for p in there}
+    mine, missing, different = files(studio), [], []
+    for p in mine:
+        if sha(p) not in have:
+            (different if p.name in names else missing).append(p.relative_to(studio).as_posix())
+    return {"shoot": shoot, "checked": len(mine), "missing": missing, "different": different,
+            "ok": bool(mine) and not missing and not different}
 
 
 def plan(work, finished, icloud, library=None, copied=None, today=None):
@@ -117,7 +96,7 @@ def plan(work, finished, icloud, library=None, copied=None, today=None):
     moves = json.loads((work / "page_moves_cull.json").read_text(encoding="utf-8")) if (work / "page_moves_cull.json").exists() else {"moves": []}
     dec = work / "edit" / "edit_decisions.json"
     edit_out = [r for r, c in json.loads(dec.read_text(encoding="utf-8")).get("choice", {}).items() if c == "discard"] if dec.exists() else []
-    discards = [s.split("/")[-1] for s, d in moves["moves"] if "Discarded" in d.split("/")[0]] + edit_out
+    discards = [s.split("/")[-1] for s, d in moves["moves"] if not d.startswith(S_.KEEP + "/")] + edit_out
 
     send, delete, archive = [], [], []
     moved = dict(moves["moves"])
@@ -230,6 +209,10 @@ def main():
     k.add_argument("backup", help="the copy of the studio folder on the other disk")
     k.add_argument("--shoot", required=True)
     k.add_argument("--out", required=True)
+    m = sub.add_parser("archive", help="move a finished shoot's originals from Selected to Archive")
+    m.add_argument("studio")
+    m.add_argument("--shoot", required=True)
+    m.add_argument("--undo", action="store_true")
     d = sub.add_parser("dupes")
     d.add_argument("--icloud", required=True)
     d.add_argument("--staged", help="folder with staged copies of the size candidates (omit to list candidates)")
@@ -239,6 +222,9 @@ def main():
     g.add_argument("--thumbs", required=True, help="folder of thumbnails named <photo name>.jpg")
     g.add_argument("--studio", required=True)
     a = ap.parse_args()
+    if a.cmd == "archive":
+        print("moved %d files" % S_.archive(a.studio, a.shoot, a.undo))
+        return
     if a.cmd == "albums":
         out, s = albums_page(json.loads(Path(a.plan).read_text(encoding="utf-8")), a.thumbs, a.studio)
         S_.write_studio_home(a.studio)

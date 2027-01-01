@@ -1052,7 +1052,7 @@ def write_page(work, meta, thumbs, faces_img, pages):
             big[it["i"]] = _uri(im, VIEW_PX, 74)
         if it["i"] in faces_img and not priv:
             tf[it["i"]] = _uri(faces_img[it["i"]], 200, 78)
-    data = dict(meta, sidecars=bool(S_.settings(Path(work).resolve().parents[2]).get("sidecars")))   # settings.json of this studio
+    data = dict(meta, paths=S_.paths(meta["paths"]["shoot"]), sidecars=bool(S_.settings(Path(work).resolve().parents[2]).get("sidecars")))   # settings.json of this studio
     html = S_.page("cull.html", data, {"__THUMBS__": json.dumps(th), "__BIG__": json.dumps(big), "__FACES__": json.dumps(tf)},
                    assistant=S_.who(Path(work).resolve().parents[2]))
     (work / "cull.html").write_text(html, encoding="utf-8")

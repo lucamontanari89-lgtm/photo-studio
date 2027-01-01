@@ -1,12 +1,15 @@
 # Changes
 
-- **0.21.0** Claude or Muse, and a clean-up list you empty yourself.
+- **0.21.0** Claude or Muse, and folders in layers.
+  **Folders:** `7 Archive` (every good original, for the backup disk) and `8 To delete` (exact copies, and dark, blurred,
+  accidental or eyes-closed shots with a better photo of the same scene kept) replace `8 Discarded`. Apply sorts
+  them and Undo puts them back. `icloud.py archive` moves a finished shoot's originals from Selected to Archive.
+  Shoots made before keep their `8 Discarded`.
   **Added:** the assistant is a choice (`--assistant Muse`; the pages use its name, and each assistant needs its
   own OK before it gets photos); `references/muse.md`, the text to give Muse; `cull_assist.py apply` repeats a
   page's Apply in the assistant's copy; `icloud.py copies` checks a shoot against the backup disk; finished
   photos without their place (`"gps_in_finished": false`); a line when a shoot has a gap of more than a week.
-  **Changed:** `icloud.py plan` lists for deletion only exact copies and clear technical failures with a better
-  photo kept, after 30 days and with two copies confirmed. Everything else it used to list, originals
+  **Changed:** `icloud.py plan` lists for deletion only what Apply put in `8 To delete`, after 30 days and with two copies confirmed. Everything else it used to list, originals
   included, is now "to archive". A Live Photo's clip travels with its photo. Model files are used only if they are
   exactly the expected ones. **Removed:** the second list of model addresses in `setup.sh`.
   **Tested:** HEIC through the whole flow; shut and open eyes in dark photos and on small faces. Without darktable the

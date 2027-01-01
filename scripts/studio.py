@@ -6,7 +6,8 @@
         1 Inbox/                   drop new photos here; the cull empties it
         2 Selected/<shoot>/        the photos kept in the cull, flat (a RAW stays next to its JPEG)
         3 Finished/<shoot>/        the finished photos (<name>_e.jpg)
-        8 Discarded/<shoot>/       everything discarded, in the cull or the edit: moved, never deleted
+        7 Archive/<shoot>/         every good original: what was not kept and, once finished, what was. For the backup disk
+        8 To delete/<shoot>/       exact copies and failed shots with a better photo kept. Only the owner empties it
         9 Studio files/<shoot>/    that shoot's pages (1 Cull, 2 Edit), cover.jpg and work/
         9 Studio files/settings.json, taste.md, NOTES.md      the owner's settings, rules and notes
 
@@ -20,12 +21,14 @@ read from the three files above (settings(), taste()).
 import json, re
 from pathlib import Path
 
-INBOX, KEEP, DISCARD, EDITED, WORK = "1 Inbox", "2 Selected", "8 Discarded", "3 Finished", "9 Studio files"
+INBOX, KEEP, EDITED, ARCHIVE, DELETE, WORK = "1 Inbox", "2 Selected", "3 Finished", "7 Archive", "8 To delete", "9 Studio files"
+OLD_DISCARD = "8 Discarded"      # where shoots before 0.21 put everything not kept; left as it is
 ASSISTANTS = {     # what the privacy page says about each one
     "Claude": "Anthropic’s privacy policy applies to them.",
     "Muse": "Meta’s privacy policy applies to them. Meta can use what you do with Muse to train its AI unless you "
             "switch that off in Muse’s settings, under Data Controls.",
 }
+PHOTOS = {".jpg", ".jpeg", ".heic", ".heif", ".png", ".tif", ".tiff"}
 SHOOT_RX = re.compile(r"^\d{4}-\d\d-\d\d ")   # a shoot folder starts with its date; anything else is not a shoot
 HERE = Path(__file__).resolve().parent / "pages"
 VERSION = json.loads((HERE.parent.parent / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))["version"]
@@ -65,7 +68,7 @@ def paths(shoot, stage="cull"):
     the inbox while culling, the shoot's selected folder while editing."""
     return {"shoot": shoot, "work": "%s/%s/work" % (WORK, shoot), "pages": "%s/%s" % (WORK, shoot),
             "src": INBOX if stage == "cull" else "%s/%s" % (KEEP, shoot), "keep": "%s/%s" % (KEEP, shoot),
-            "discard": "%s/%s" % (DISCARD, shoot), "edited": "%s/%s" % (EDITED, shoot), "flat": True}
+            "discard": "%s/%s" % (ARCHIVE, shoot), "rubbish": "%s/%s" % (DELETE, shoot), "edited": "%s/%s" % (EDITED, shoot), "flat": True}
 
 
 def flat(rel):
@@ -149,18 +152,48 @@ def ask_first(studio, sample=False):
 
 def apply_moves(studio, log):
     """Repeat in this copy of the studio folder what the page's Apply did on the user's computer (its
-    page_moves_*.json). Only from the inbox, Selected or Finished, only into Selected or Discarded."""
+    page_moves_*.json). Only from the inbox, Selected or Finished, only into Selected, Archive or To delete."""
     root, n = Path(studio).resolve(), 0
     for src, dst in log["moves"]:
         s, d = (root / src).resolve(), (root / dst).resolve()
         if not any(s.is_relative_to(root / x) for x in (INBOX, KEEP, EDITED)) or \
-                not any(d.is_relative_to(root / x) for x in (KEEP, DISCARD)):
+                not any(d.is_relative_to(root / x) for x in (KEEP, ARCHIVE, DELETE, OLD_DISCARD)):
             raise SystemExit("refused: %s -> %s is not a Photo Studio move" % (src, dst))
         if s.exists() and not d.exists():
             d.parent.mkdir(parents=True, exist_ok=True)
             s.rename(d)
             n += 1
     return n
+
+
+def archive(studio, shoot, undo=False):
+    """After Finished: the originals leave Selected for Archive, so only finished photos stay in view. Moves only,
+    never over another file; stops if a photo has no finished copy. undo: back to Selected, to edit again."""
+    root = Path(studio)
+    a, b = root / KEEP / shoot, root / ARCHIVE / shoot
+    log = root / WORK / shoot / "work" / "archived.json"
+    if undo:
+        pairs = [(d, s) for s, d in json.loads(log.read_text(encoding="utf-8"))] if log.exists() else []
+    else:
+        done = {p.stem[:-2] if p.stem.endswith("_e") else p.stem for p in (root / EDITED / shoot).rglob("*") if p.is_file()}
+        ei = root / WORK / shoot / "work" / "edit" / "edit_index.json"
+        never = {Path(i["rel"]).stem for i in json.loads(ei.read_text(encoding="utf-8"))["items"] if i["status"] != "edited"} if ei.exists() else set()
+        files = [p for p in sorted(a.rglob("*")) if p.is_file()]
+        left = [p.name for p in files if p.suffix.lower() in PHOTOS and p.stem not in done | never]
+        if left or not files:
+            raise SystemExit("nothing moved: %s" % ("no finished copy yet of " + ", ".join(left[:5]) if left else "Selected is empty"))
+        pairs = [(p.relative_to(root).as_posix(), (b / p.relative_to(a)).relative_to(root).as_posix()) for p in files]
+    clash = [d for _, d in pairs if (root / d).exists()]
+    if clash:
+        raise SystemExit("nothing moved: %s is already there" % clash[0])
+    if not undo:
+        log.parent.mkdir(parents=True, exist_ok=True)
+        log.write_text(json.dumps(pairs, indent=1), encoding="utf-8")
+    for s, d in pairs:
+        if (root / s).exists():
+            (root / d).parent.mkdir(parents=True, exist_ok=True)
+            (root / s).rename(root / d)
+    return len(pairs)
 
 
 def remap_index(idx, keep_dir, moves=None):
@@ -213,7 +246,7 @@ def write_studio_home(studio):
         rows.append(row)
     alb = root / WORK / "iCloud library" / "albums_page.json"
     albums = json.loads(alb.read_text(encoding="utf-8")).get("summary") if alb.exists() and settings(root)["albums_page"] else None
-    data = {"version": VERSION, "rows": rows, "albums": albums, "names": [INBOX, KEEP, DISCARD, EDITED, WORK]}
+    data = {"version": VERSION, "rows": rows, "albums": albums, "names": [INBOX, KEEP, ARCHIVE, EDITED, WORK, DELETE]}
     w = who(root)
     root.mkdir(parents=True, exist_ok=True)
     (root / "Photo Studio.html").write_text(page("studio.html", data, assistant=w), encoding="utf-8")

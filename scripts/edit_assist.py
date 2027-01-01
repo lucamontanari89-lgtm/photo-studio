@@ -337,7 +337,7 @@ def cmd_finalize(a):
         key = "original" if ch == "original" else "%s%s" % (look, " (not straightened)" if ch == "nostraighten" else "")
         n[key] = n.get(key, 0) + 1
     print("final: %d photos %s -> %s" % (len(done), n, Path(a.dest) if a.dest else out / "final"))
-    # photos discarded on the page are not rendered: the page's Apply already moved them to Discarded
+    # photos discarded on the page are not rendered: the page's Apply already moved them to Archive
 
 
 def main():

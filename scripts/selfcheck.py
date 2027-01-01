@@ -21,7 +21,7 @@ Runs in a throwaway copy, never on the user's photos:
   5. order    every darktable look applies at the photo's size and keeps its brightness, B&W is mono; look
               strength blends; the page's live sliders = the final maths.
   6. pages    in headless Chromium on a private test folder: the Cull page's Apply empties the inbox into
-              Selected and Discarded (count conserved, Undo restores); the Edit page saves choices and its Apply
+              Selected, Archive and To delete (count conserved, Undo restores); the Edit page saves choices and its Apply
               moves a discard with its finished copy; with sidecars on, Apply marks each discard rejected in a
               photo.jpg.xmp and Undo takes it back; "keep about N" shows beside the count; the home page lists the shoots; no page throws an error,
               at desktop and tablet width, in light and dark mode.
@@ -143,7 +143,7 @@ def main():
     keep_dir.mkdir(parents=True)
     for it in items:
         for r_ in [it["rel"]] + it.get("companions", []):
-            dst = (keep_dir if it["rel"] in kept else studio / "8 Discarded" / SHOOT) / r_.replace("/", "_")
+            dst = (keep_dir if it["rel"] in kept else studio / "7 Archive" / SHOOT) / r_.replace("/", "_")
             dst.parent.mkdir(parents=True, exist_ok=True)
             if (lib / r_).exists():
                 shutil.move(str(lib / r_), str(dst))
@@ -194,7 +194,7 @@ def step_icloud(base):
     (w / "edit").mkdir(parents=True)
     (w / "index.json").write_text(json.dumps({"title": "S", "items": [{"rel": r, "time": "2026-01-0%d" % i, "bytes": 10} for i, r in
                                   enumerate(["A.HEIC", "B.JPG", "C.JPG", "D.JPG", "E.JPG"], 1)]}))
-    (w / "page_moves_cull.json").write_text(json.dumps({"moves": [["1 Inbox/C.JPG", "8 Discarded/S/C.JPG"]]}))
+    (w / "page_moves_cull.json").write_text(json.dumps({"moves": [["1 Inbox/C.JPG", "7 Archive/S/C.JPG"]]}))
     (w / "edit" / "edit_decisions.json").write_text(json.dumps({"choice": {"D.JPG": "discard"}}))
     lst = [{"name": n, "size": 10, "type": "file"} for n in ("A.HEIC", "C.JPG", "X.jpg")] + [{"name": "E.HEIC", "size": 99, "type": "file"}]
     r, f = IC.plan(w, ["A_e.jpg", "B_e.jpg", "E_e.jpg"], lst), []    # E.HEIC: same number, other camera, other photo
@@ -216,45 +216,54 @@ def step_icloud(base):
 
 
 def _rubbish_checks(base):
-    """What may be listed for deletion, and when."""
+    """What is listed for deletion, and when; the backup check; originals to Archive and back."""
     import datetime as dt
-    import icloud as IC
+    import icloud as IC, studio as S_
     f, sh = [], "2026-01-01 R"
     st, bk = base / "pc", base / "disk"
     w = st / "9 Studio files" / sh / "work"
-    (w / "edit").mkdir(parents=True)
-    row = lambda i, rel, stack, flags=(), **k: dict({"i": i, "rel": rel, "stack": stack, "flags": list(flags), "rec": "discard", "bytes": 100 + i,
-                                                     "time": "2026-01-01T10:00:%02d" % i}, **k)
-    items = [row(0, "keep.jpg", 0, rec="keep"), row(1, "blur.jpg", 0, ["BLUR"]), row(2, "only.jpg", 1, ["BLUR"]),        # only: a moment's only photo
-             row(3, "nice.jpg", 0), row(4, "copy.jpg", 0, ["DUP_EXACT"], dup_of=0), row(5, "mine.jpg", 0, ["EYES_CLOSED"], rec="keep"),
-             row(6, "orphan.jpg", 2, ["DUP_EXACT"], dup_of=2), row(7, "a/twin.jpg", 0, ["BLUR"]), row(8, "b/twin.jpg", 0)]
+    w.mkdir(parents=True)
+    to = {"keep.jpg": "2 Selected", "blur.jpg": "8 To delete", "copy.jpg": "8 To delete", "only.jpg": "7 Archive", "a/twin.jpg": "8 To delete",
+          "b/twin.jpg": "7 Archive"}
+    fl = {"blur.jpg": ["BLUR"], "copy.jpg": ["DUP_EXACT"], "only.jpg": ["BLUR"], "a/twin.jpg": ["UNDER"]}
+    items = [{"i": i, "rel": r, "flags": fl.get(r, []), "bytes": 100 + i, "time": "2026-01-01T10:00:%02d" % i} for i, r in enumerate(to)]
     (w / "index.json").write_text(json.dumps({"title": sh, "items": items}))
-    flat = lambda r: r.replace("/", "_")
-    mv = [["1 Inbox/" + it["rel"], "%s/%s/%s" % ("2 Selected" if it["rel"] == "keep.jpg" else "8 Discarded", sh, flat(it["rel"]))] for it in items]
-    (w / "page_moves_cull.json").write_text(json.dumps({"when": "2026-01-02T10:00:00Z", "moves": mv}))
-    for _, d in mv:
-        for root in (st, bk):
+    mv = {r: "%s/%s/%s" % (d, sh, S_.flat(r)) for r, d in to.items()}
+    (w / "page_moves_cull.json").write_text(json.dumps({"when": "2026-01-02T10:00:00Z", "moves": [["1 Inbox/" + r, d] for r, d in mv.items()]}))
+    for d in mv.values():
+        for root in [st] + [bk] * (not d.startswith("8")):   # what is to be deleted needs no second copy
             (root / d).parent.mkdir(parents=True, exist_ok=True)
             (root / d).write_bytes(d.encode())
     lib = [{"name": Path(it["rel"]).name, "size": it["bytes"]} for it in items]
-    go = lambda c, day: IC.plan(w, [], lib, None, c, dt.date(2026, day[0], day[1]))
-    (bk / mv[1][1]).unlink()                             # rubbish does not have to be on the backup disk
+    go = lambda c, day: IC.plan(w, [], lib, None, c, dt.date(2026, *day))
+    names = lambda r, k: sorted(d["name"] for d in r[k])
     c = IC.copies(st, bk, sh)
-    late = go(c, (3, 1))
-    if not c["ok"] or sorted(d["name"] for d in late["to_delete"]) != ["blur.jpg", "copy.jpg"] \
-            or sorted(d["name"].split("/")[-1] for d in late["to_delete_on_pc"]) != ["a_twin.jpg", "blur.jpg", "copy.jpg"]:
-        f.append("rubbish: wrong list %s %s %s" % (c, late["to_delete"], late["to_delete_on_pc"]))
-    early, blind = go(c, (1, 20)), go(None, (3, 1))
-    if early["to_delete"] or early["to_delete_on_pc"] or blind["to_delete"] or blind["to_delete_on_pc"] or not early["waiting_for"]:
+    late, early, blind = go(c, (3, 1)), go(c, (1, 20)), go(None, (3, 1))
+    if not c["ok"] or names(late, "to_delete") != ["blur.jpg", "copy.jpg"] or "only.jpg" not in names(late, "to_archive") \
+            or names(late, "to_delete_on_pc") != sorted(mv[r] for r in ("a/twin.jpg", "blur.jpg", "copy.jpg")):
+        f.append("rubbish: wrong list %s %s" % (c, late))
+    if any(r["to_delete"] or r["to_delete_on_pc"] or not r["waiting_for"] for r in (early, blind)):
         f.append("rubbish: listed before the grace period or without a second copy")
-    (bk / mv[3][1]).write_bytes(b"?" * len(mv[3][1]))    # same size, other content
-    (bk / mv[0][1]).unlink()
+    try:                                                 # originals leave Selected only when finished, and can come back
+        S_.archive(st, sh)
+        f.append("archive: moved originals that have no finished copy")
+    except SystemExit:
+        pass
+    for root in (st, bk):
+        (root / "3 Finished" / sh).mkdir(parents=True)
+        (root / "3 Finished" / sh / "keep_e.jpg").write_bytes(b"done")
+    S_.archive(st, sh)
+    moved = (st / "7 Archive" / sh / "keep.jpg").exists() and not (st / mv["keep.jpg"]).exists()
+    if not moved or not IC.copies(st, bk, sh)["ok"]:     # the backup still has it in Selected: same content, still safe
+        f.append("archive: the original did not move to Archive, or its backup copy was lost sight of")
+    S_.archive(st, sh, undo=True)
+    if not (st / mv["keep.jpg"]).exists():
+        f.append("archive: undo did not bring the original back")
+    (bk / mv["only.jpg"]).write_bytes(b"?" * len(mv["only.jpg"]))      # same size, other content
+    (bk / mv["keep.jpg"]).unlink()
     c = IC.copies(st, bk, sh)
-    if c["ok"] or c["missing"] != [mv[0][1]] or c["different"] != [mv[3][1]] or go(c, (3, 1))["to_delete"]:
+    if c["ok"] or c["missing"] != [mv["keep.jpg"]] or c["different"] != [mv["only.jpg"]] or go(c, (3, 1))["to_delete"]:
         f.append("rubbish: a missing or damaged backup copy went unnoticed %s" % c)
-    (w / "edit" / "edit_decisions.json").write_text(json.dumps({"choice": {"keep.jpg": "discard"}}))
-    if IC.rubbish(w):
-        f.append("rubbish: the better photo was discarded in the edit, so nothing may be listed")
     return f
 
 
@@ -302,7 +311,7 @@ def step_phone(base, models):
     priv = (st / "Where your photos go.html").read_text(encoding="utf-8")
     if "Claude" in page + priv or "Tell Muse" not in page or "Meta’s privacy policy" not in priv:
         f.append("phone: the pages should name Muse, and only Muse")
-    mv = [["1 Inbox/" + p, "%s/%s/%s" % ("2 Selected" if it["rel"].endswith("HEIC") else "8 Discarded", sh, p)]
+    mv = [["1 Inbox/" + p, "%s/%s/%s" % ("2 Selected" if it["rel"].endswith("HEIC") else "7 Archive", sh, p)]
           for it in items.values() for p in [it["rel"]] + it["companions"]]
     (w / "page_moves_cull.json").write_text(json.dumps({"when": "2026-01-01T10:00:00Z", "moves": mv}))
     run(HERE / "cull_assist.py", "apply", w / "page_moves_cull.json", "--studio", st)
@@ -522,7 +531,7 @@ PAGES_JS = r"""
 const { chromium } = require('playwright');
 (async () => {const b = await chromium.launch(process.env.PW_CHROMIUM ? {executablePath: process.env.PW_CHROMIUM} : {});
  const out = {}; const p = await b.newPage(); const errs = []; p.on('pageerror', e => errs.push(e.message));
- const SP = {shoot: 'S', work: '9 Studio files/S/work', src: '1 Inbox', keep: '2 Selected/S', discard: '8 Discarded/S', edited: '3 Finished/S', flat: true};
+ const SP = {shoot: 'S', work: '9 Studio files/S/work', src: '1 Inbox', keep: '2 Selected/S', discard: '7 Archive/S', rubbish: '8 To delete/S', edited: '3 Finished/S', flat: true};
  const prep = async (files, mark) => p.evaluate(async ([files, mark]) => { const root = await navigator.storage.getDirectory();
    for await (const [k] of root.entries()) await root.removeEntry(k, {recursive: true});
    await root.getDirectoryHandle(mark, {create: true});
@@ -536,12 +545,19 @@ const { chromium } = require('playwright');
  const files = await p.evaluate(() => D.items.flatMap(it => [it.rel, ...(it.companions || [])]));
  out.records = await p.evaluate(() => { const it0 = D.items[0], keep0 = it0.rec; it0.rec = 'record'; const x = recInit().x, rs = D.items.filter(it => it.rec === 'record'); it0.rec = keep0;
    return {n: rs.length, all_out: rs.every(it => x[it.rel])} });
- // cull: Apply empties the inbox into Keep/<shoot> and Discarded/<shoot>, Undo puts everything back
+ // what may really go: [name, flags, the assistant's word, scene, kept by the user]
+ out.junk = await p.evaluate(() => { const was = D.items, x0 = S.x, o = {}; S.x = {};
+   D.items = [['best', [], 'keep', 0, 1], ['blur', ['BLUR'], 'discard', 0], ['dark', ['UNDER'], 'discard', 0], ['good', [], 'discard', 0], ['mine', ['BLUR'], 'keep', 0],
+     ['only', ['BLUR'], 'discard', 1], ['copy', ['DUP_EXACT'], 'discard', 0, 0, 0], ['lost', ['DUP_EXACT'], 'discard', 1, 0, 5], ['card', ['BLUR', 'DOCUMENT'], 'discard', 0]]
+     .map(([rel, flags, rec, stack, keep, dup_of], i) => { if (!keep) S.x[rel] = 1; return {i, rel, flags, rec, stack, dup_of} });
+   const r = D.items.filter(it => out(it) && junk(it)).map(it => it.rel), to = movePairs().map(m => m[1]).filter(t => t.startsWith(P.rubbish)).length;
+   D.items = was; S.x = x0; return {r, to} });
+ // cull: Apply empties the inbox into Selected/<shoot>, Archive/<shoot> and To delete/<shoot>, Undo puts everything back
  await prep(files.map(f => '1 Inbox/' + f), '9 Studio files');
  await p.evaluate(sp => { Object.assign(P, sp); S.x = {}; S.x[D.items[0].rel] = 1; save() }, SP); await wait();
  out.studio = await p.evaluate(async () => { const saved = JSON.parse(await fsRead(P.work + '/decisions.json')).discard;
    const log = await fsApply(movePairs(), 'cull', P.work); return {saved, moved: log.moved, conserved: log.conserved, n: movePairs().length} });
- Object.assign(out.studio, {inbox: await cnt('1 Inbox'), keep: await cnt('2 Selected/S'), disc: await cnt('8 Discarded/S'), files: files.length});
+ Object.assign(out.studio, {inbox: await cnt('1 Inbox'), keep: await cnt('2 Selected/S'), disc: await cnt('7 Archive/S') + await cnt('8 To delete/S'), files: files.length});
  out.studio.back = await p.evaluate(() => fsUndo('cull', P.work)); out.studio.inbox_after_undo = await cnt('1 Inbox');
  // sidecars on + "keep about 5": the Apply button marks each discard rejected next to it, Undo takes the marks back
  await p.goto(process.argv[2] + '/cull_sc.html'); await p.waitForTimeout(800);
@@ -553,13 +569,13 @@ const { chromium } = require('playwright');
    const log = JSON.parse(await fsRead(P.work + '/page_moves_cull.json')); return {xmp: x, n: (log.sidecars || []).length, guide: document.getElementById('guide').textContent} }, out.sc.d0));
  out.sc.back = await p.evaluate(() => fsUndo('cull', P.work));
  out.sc.after = await p.evaluate(async d0 => fsExists(d0 + '.xmp'), out.sc.d0); out.sc.inbox = await cnt('1 Inbox');
- // edit: choices saved as you click; a discard moves the photo and its finished copy to Discarded/<shoot>
+ // edit: choices saved as you click; a discard moves the photo and its finished copy to Archive/<shoot>
  await p.goto(process.argv[2] + '/edit/edit_review.html'); await p.waitForTimeout(800);
  await prep(await p.evaluate(() => items.flatMap(r => ['2 Selected/S/' + r.rel, '3 Finished/S/' + outPath(r.rel)])), '9 Studio files');
  await p.evaluate(sp => { Object.assign(P, sp, {src: sp.keep}); C[items[0].rel] = 'discard'; save() }, SP); await wait();
  out.sedit = await p.evaluate(async () => { const saved = JSON.parse(await fsRead(P.work + '/edit/edit_decisions.json')).choice;
    const log = await fsApply(movePairs(), 'edit', P.work); return {saved, moved: log.moved, conserved: log.conserved} });
- out.sedit.disc = await cnt('8 Discarded/S');
+ out.sedit.disc = await cnt('7 Archive/S');
  out.tiles = await p.evaluate(async () => { open(items[1]); await new Promise(r => setTimeout(r, 1500));
    return {looks: LOOKS.length, shown: document.querySelectorAll('.tiles img').length} });
  out.more = await p.evaluate(() => { open(items[1]); return {main: document.querySelectorAll('.side .sl, #side .sl').length,
@@ -650,7 +666,7 @@ def step_pages(base, lib, work, got, kept, sargs):
     f = []
     st, se, h, mo, cr = o["studio"], o["sedit"], o["home"], o["more"], o["crop"]
     if not o["records"]["n"] or not o["records"]["all_out"]:
-        f.append("pages: documents should start marked for Discarded %s" % o["records"])
+        f.append("pages: documents should start marked as not kept %s" % o["records"])
     if o["tiles"]["shown"] != (o["tiles"]["looks"] if o["tiles"]["looks"] > 1 else 0):      # one look: nothing to choose
         f.append("pages: every look tile should show the photo in that look %s" % o["tiles"])
     f += ["pages: " + x for x in o["fit"]]
@@ -663,14 +679,16 @@ def step_pages(base, lib, work, got, kept, sargs):
         f.append("pages: crop test failed (%s) %s" % (e_, cr))
     if (len(st["saved"]) != 1 or not st["conserved"] or st["moved"] != st["files"] or st["inbox"] != 0 or st["disc"] < 1
             or st["keep"] + st["disc"] != st["files"] or st["back"] != st["moved"] or st["inbox_after_undo"] != st["files"]):
-        f.append("pages: the Cull page's Apply should empty the inbox into Selected and Discarded, undoably %s" % st)
+        f.append("pages: the Cull page's Apply should empty the inbox into Selected, Archive and To delete, undoably %s" % st)
+    if o["junk"] != {"r": ["blur", "dark", "copy"], "to": 3}:
+        f.append("pages: To delete should get only failed shots with a better photo kept and copies of kept photos %s" % o["junk"])
     sc = o["sc"]
     if ("you asked for about 5" not in sc["sub"] or 'xmp:Rating="-1"' not in sc["xmp"] or 'PickLabel="1"' not in sc["xmp"]
             or sc["n"] != 2 or "rejected" not in sc["guide"] or sc["after"] or sc["inbox"] != st["files"]):
         f.append("pages: with sidecars on, Apply should mark the 2 discards rejected and Undo take the marks back; "
                  "'keep about 5' should show beside the count %s" % {k: (v[:80] if isinstance(v, str) else v) for k, v in sc.items()})
     if len(se["saved"]) != 1 or not se["conserved"] or se["moved"] != 2 or se["disc"] != 2:
-        f.append("pages: an Edit discard should be saved and move the photo + finished copy to Discarded %s" % se)
+        f.append("pages: an Edit discard should be saved and move the photo + finished copy to Archive %s" % se)
     if mo["more"] != 5 or mo["main"] - mo["more"] not in (4, 5):
         f.append("pages: the Edit panel should show Brightness, Highlights, Shadows, Warmth (+ Strength) and 5 under More %s" % mo)
     if [r["s"] for r in h["rows"]] != ["2026-01-01 A"] or h["rows"][0].get("e") != 1 or "2 new photos" not in h["inbox"]:

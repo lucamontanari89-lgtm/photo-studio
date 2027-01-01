@@ -28,7 +28,7 @@ Keep a copy of the studio folder on your computer (`<studio>`) and the same path
 |---|---|---|---|
 | New photos | the photos (a zip is fine), `settings.json`, `taste.md` | put them in `1 Inbox`, `scan ... --assistant Muse`, look at every contact sheet, write `rec.json`, `recommend` | the pages and `9 Studio files` (without `scan_cache.pkl` and `sheets`) |
 | done, after the Cull page | `page_moves_cull.json` from `9 Studio files/<shoot>/work` | `cull_assist.py apply page_moves_cull.json --studio <studio>`, `edit_assist.py run ... --assistant Muse`, your touches | the pages, `edit_looks` and `work/edit/edit_index.json` |
-| done, after the Edit page | `edit_decisions.json` from `work/edit` | `edit_assist.py finalize` | the photos in `3 Finished/<shoot>` |
+| done, after the Edit page | `edit_decisions.json` from `work/edit` | `edit_assist.py finalize` | the photos in `3 Finished/<shoot>`. Then tell me to move the folder `2 Selected/<shoot>` into `7 Archive` myself |
 
 - Never put my original photos in a zip you send back: I already have them, and it could overwrite them.
 - Before sending a zip, list its contents. It must hold no `settings.json` or `taste.md` unless they are new or

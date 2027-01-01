@@ -24,7 +24,7 @@ can't open your folder, so photos and results travel through the chat. Your OK t
 | Step | You | Claude |
 |---|---|---|
 | Add photos | Put a shoot's photos into `1 Inbox`; say **new photos** and a name | Looks at every photo, prepares the Cull page |
-| Cull | ✓ stays, ✕ goes to `8 Discarded`; change any pick; press **Apply**; say **done** | Builds the Edit page from `2 Selected` |
+| Cull | ✓ stays, ✕ goes to `7 Archive` (copies and failed shots to `8 To delete`, which only you empty); change any pick; press **Apply**; say **done** | Builds the Edit page from `2 Selected` |
 | Edit | Choose a look, adjust, crop or discard; press **Apply**; say **done** | Makes the finished photos in `3 Finished` |
 
 **what's next?** gets you one sentence on where a shoot stands. The same guide, with your folder's own
