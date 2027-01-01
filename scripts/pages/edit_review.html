@@ -243,10 +243,10 @@ const DONE='Tell Claude <b>done</b> and the finished photos are made. <button id
 const bindDone=()=>{const b=document.getElementById('ncopy');if(b)b.onclick=()=>{navigator.clipboard&&navigator.clipboard.writeText('done');b.textContent='Copied'}};
 const dl=()=>{const b=new Blob([decText()],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='edit_decisions.json';a.click();
  note('This browser can’t save into your folder, so your choices were downloaded as <b>edit_decisions.json</b>. Send that file to Claude and say <b>done</b>. Chrome and Edge save from this page.')};
-const outPath=rel=>{const m=rel.match(/^(.*?)(\.[^./]+)?$/),st=m[1];return (/_e$/i.test(st)?st:st+'_e')+'.jpg'};   // = outrel() in pipeline.py
-const movePairs=()=>{const l=[],seen=new Set(),add=(a,b)=>{if(!seen.has(a)){seen.add(a);l.push([a,b])}};
+const outPath=rel=>{const m=rel.match(/^(.*?)(\.[^./]+)?$/),st=m[1];return (/_e$/i.test(st)?st:st+'_e')+'.jpg'};   // = outrel() in pipeline.py; r.out where two photos share a name
+const movePairs=()=>{const l=[],seen=new Set(),add=(a,b,opt)=>{if(!seen.has(a)){seen.add(a);l.push([a,b,opt])}};
  items.filter(r=>choice(r)==='discard').forEach(r=>{[r.rel,...(r.companions||[])].forEach(p=>add(psJoin(P.src,p),psJoin(P.discard,psFlat(P,p))));
-  add(psJoin(P.edited,outPath(r.rel)),psJoin(P.discard,(P.flat?'edited':P.edited)+'/'+outPath(r.rel)))});return l};
+  const o=r.out||outPath(r.rel);add(psJoin(P.edited,o),psJoin(P.discard,(P.flat?'edited':P.edited)+'/'+o),1)});return l};
 let armed=null;
 PILL=fsPill(document.getElementById('fspill'),()=>{GUIDE.refresh();fsWrite(P.work+'/edit/edit_decisions.json',decText()).catch(()=>{})});
 if(!CAN)EXP.textContent='Save choices';
@@ -257,10 +257,11 @@ EXP.onclick=async()=>{if(!CAN){dl();return}
  if(!n){note('Saved. '+DONE,'ok');bindDone();return}
  if(!armed){EXP.textContent='Move '+n+' to '+DN+'?';note('Press the blue button again to save and move them. Nothing is deleted.');armed=setTimeout(()=>{armed=null;EXP.textContent='Apply';note(null)},5000);return}
  clearTimeout(armed);armed=null;EXP.textContent='Moving…';EXP.disabled=true;
- try{const r=await fsApply(movePairs(),'edit',P.work);
+ const undo=()=>{document.getElementById('nundo').onclick=async()=>{const r=await fsUndo('edit',P.work);note(fsUndone(r),r.left.length?'err':'ok')}};
+ try{await fsApply(movePairs(),'edit',P.work);
   note('Saved, and moved '+n+' discarded photo'+(n===1?'':'s')+' to '+DN+'; nothing was deleted. <button id="nundo">Undo</button><br>'+DONE,'ok');
-  document.getElementById('nundo').onclick=async()=>{const b=await fsUndo('edit',P.work);note('Put back '+b+' files.','ok')};bindDone()}
- catch(e){note('Stopped, nothing was lost: '+esc(e.message)+'. Check that the folder is still connected and try again.','err')}EXP.disabled=false;EXP.textContent='Apply'};
+  undo();bindDone()}
+ catch(e){note('Stopped, nothing was lost: '+esc(e.message)+'. Check that the folder is still connected, then press <b>Apply</b> to finish. <button id="nundo">Undo</button>','err');undo()}EXP.disabled=false;EXP.textContent='Apply'};
 if(!items.length)document.getElementById('g').innerHTML='<p style="color:var(--muted)">No photos to edit in this shoot.</p>';else render();
 [...new Set([DL,...Object.values(LK)])].filter(k=>!LOADED[k]).forEach(k=>loadLook(k,render));
 Object.keys(D.lookfiles||{}).forEach(k=>loadLook(k,()=>{if(cur)draw()},true));   // every look in the background, so each tile shows this photo in that look

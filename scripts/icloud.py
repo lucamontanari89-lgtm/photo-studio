@@ -42,7 +42,7 @@ def rubbish(work):
     """{inbox name: why} of what the Cull page's Apply put in "8 To delete" (the page decides, see junk() in cull.html)."""
     work, f = Path(work), Path(work) / "page_moves_cull.json"
     log = json.loads(f.read_text(encoding="utf-8")) if f.exists() else {"moves": []}
-    if log.get("undone"):
+    if log.get("undone") or log.get("complete") is False:
         return {}
     went = {s.split("/", 1)[1] for s, d in log["moves"] if d.startswith(S_.DELETE + "/")}
     out = {}
@@ -83,7 +83,8 @@ def copies(studio, backup, shoot, copy=False):
                     have.add(sha(q))
                     continue
             (different if p.name in names else missing).append(rel.as_posix())
-    return {"shoot": shoot, "checked": len(mine), "missing": missing, "different": different,
+    return {"shoot": shoot, "when": dt.datetime.now(dt.timezone.utc).isoformat(), "files": sorted({p.name for p in mine}),
+            "checked": len(mine), "missing": missing, "different": different,
             "ok": bool(mine) and not missing and not different}
 
 
@@ -100,11 +101,13 @@ def plan(work, finished, icloud, library=None, copied=None, today=None):
     for e in files:
         by_stem[Path(e["name"]).stem.lower()].append(e)
 
+    shots = collections.Counter(Path(it["rel"]).stem.lower() for it in idx["items"])
+
     def same(stem):
         """Library files that really are this shoot photo. A name alone is not enough: a camera and a phone
         both count IMG_0001.. and reuse numbers. Same size in bytes, or the same capture time to the second."""
         out = []
-        for e in by_stem.get(stem, []):
+        for e in by_stem.get(stem, []) if shots[stem] < 2 else []:       # two photos of the shoot share it: to_check
             if sizes.get(stem) and e.get("size") == sizes[stem]:
                 out.append(e["name"])
             elif times.get(stem) and lib_t.get(e["name"]) and lib_t[e["name"]][:19] == str(times[stem])[:19]:
@@ -113,12 +116,13 @@ def plan(work, finished, icloud, library=None, copied=None, today=None):
     moves = json.loads((work / "page_moves_cull.json").read_text(encoding="utf-8")) if (work / "page_moves_cull.json").exists() else {"moves": []}
     dec = work / "edit" / "edit_decisions.json"
     edit_out = [r for r, c in json.loads(dec.read_text(encoding="utf-8")).get("choice", {}).items() if c == "discard"] if dec.exists() else []
-    discards = [s.split("/")[-1] for s, d in moves["moves"] if not d.startswith(S_.KEEP + "/")] + edit_out
+    photos = {S_.INBOX + "/" + it["rel"] for it in idx["items"]}         # a clip or RAW says nothing about its photo
+    discards = [s.split("/")[-1] for s, d in moves["moves"] if s in photos and not d.startswith(S_.KEEP + "/")] + edit_out
 
     send, delete, archive = [], [], []
     moved = dict(moves["moves"])
-    junk, names = rubbish(work), collections.Counter(Path(it["rel"]).stem.lower() for it in idx["items"])
-    junk_src = {r.split("/")[-1]: why for r, why in junk.items() if names[Path(r).stem.lower()] == 1}   # a shared name proves nothing
+    junk = rubbish(work)
+    junk_src = {r.split("/")[-1]: why for r, why in junk.items()}
     for f in sorted(finished):
         if Path(f).suffix.lower() not in PHOTO_EXT:
             continue
@@ -134,15 +138,23 @@ def plan(work, finished, icloud, library=None, copied=None, today=None):
     archive = first(archive)
     delete = first(delete, {d["name"] for d in archive})               # in doubt, a photo is archived, never deleted
     shoot, wait = work.parent.name, []
+    if moves.get("complete") is False:
+        wait.append("the Cull page's Apply was cut short: press Apply again")
+    again = work / "page_moves_edit.json"
+    last = max([moves.get("when") or ""] + ([json.loads(again.read_text(encoding="utf-8")).get("when") or ""] if again.exists() else []))
     if not (copied and copied.get("ok") and copied.get("shoot") == shoot):
         wait.append("two copies of the shoot's photos are not confirmed yet (icloud.py copies)")
+    elif (copied.get("when") or "")[:19] < last[:19] or not {Path(f).name for f in finished} <= set(copied.get("files", [])):
+        wait.append("photos moved or were finished after the backup check: run icloud.py copies again")
     age = (today or dt.date.today()) - dt.date.fromisoformat(moves["when"][:10]) if moves.get("when") else None
     if age is None or age.days < GRACE_DAYS:
         wait.append("the %d days of grace after the cull are not over" % GRACE_DAYS)
     return {"shoot": idx.get("title") or work.parent.name, "album": idx.get("title") or work.parent.name,
             "send": send, "waiting_for": wait, "to_delete": [] if wait else delete, "to_archive": archive,
+            "to_check": sorted(e["name"] for s, n in shots.items() if n > 1 for e in by_stem.get(s, [])),
             "to_delete_on_pc": [] if wait else [{"name": moved[S_.INBOX + "/" + r], "why": w} for r, w in sorted(junk.items())],
-            "note": "Lists for the owner, who does every removal. 'to_archive' files leave the library only once 'waiting_for' is empty."}
+            "note": "Lists for the owner, who does every removal. 'to_archive' files leave the library only once 'waiting_for' is empty. "
+                    "'to_check': two photos of the shoot share that name, so the owner looks at them."}
 
 
 def size_groups(icloud):

@@ -26,7 +26,7 @@ Keep a copy of the studio folder on your computer (`<studio>`) and the same path
 
 | Step | I attach | You run | You give me back, as one zip with paths starting at the studio folder |
 |---|---|---|---|
-| New photos | the photos (a zip is fine), `settings.json`, `taste.md` | put them in `1 Inbox`, `scan ... --assistant Muse`, look at every contact sheet, write `rec.json`, `recommend` | the pages and `9 Studio files` (without `scan_cache.pkl` and `sheets`) |
+| New photos | the photos (a zip is fine), `settings.json`, `taste.md` | put them in `1 Inbox`, `scan ... --assistant Muse`, look at every contact sheet, write `rec.json`, `recommend` | the pages and `9 Studio files` (without `sheets`) |
 | done, after the Cull page | `page_moves_cull.json` from `9 Studio files/<shoot>/work` | `cull_assist.py apply page_moves_cull.json --studio <studio>`, `edit_assist.py run ... --assistant Muse`, your touches | the pages, `edit_looks` and `work/edit/edit_index.json` |
 | done, after the Edit page | `edit_decisions.json` from `work/edit` | `edit_assist.py finalize` | the photos in `3 Finished/<shoot>`. Then tell me to move the folder `2 Selected/<shoot>` into `7 Archive` myself |
 

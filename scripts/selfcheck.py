@@ -4,11 +4,10 @@
 
 Runs in a throwaway copy, never on the user's photos:
   0. ask      the scan refuses until the owner's OK is in settings.json; `agree` records it; darktable's
-              photo.jpg.xmp travels with its photo.
+              photo.jpg.xmp travels with its photo; a camera and a phone photo with one number stay two photos.
   1. scan     cull_assist.py scan on the bundled labelled fixtures; every photo's flags must match
               golden.json exactly (a missing flag = a defect the scan would now miss; an extra
               flag = a new false alarm).
-  1a. cache   a second scan of the same photos reuses every measurement and gives the identical index.
   2. phone    with Muse chosen: Claude's OK does not count as Muse's; HEIC photos go through the cull and the
               edit; a Live Photo clip travels with its photo; shut and open eyes are told apart in dark photos
               and on small faces; the pages name Muse; finished photos carry no place when asked.
@@ -84,15 +83,16 @@ def main():
     asked = asked and S0.agreed(studio)
     side = studio / "_side"
     side.mkdir()
-    for n in ("a.jpg", "a.jpg.xmp", "b.jpg", "b.xmp"):
+    for n in ("a.jpg", "a.jpg.xmp", "b.jpg", "b.xmp", "c.jpg", "c.CR2", "c.HEIC", "c.MOV", "c.HEIC.xmp", "d.CR2"):
         (side / n).write_bytes(b"x")
     grp = {it["rel"]: it["companions"] for it in cull_assist.list_items(side, False)}
     shutil.rmtree(side)
     if not asked:
         fails.append("ask: the scan should refuse until the owner's OK is recorded, and agree should record it")
-    if grp != {"a.jpg": ["a.jpg.xmp"], "b.jpg": ["b.xmp"]}:
-        fails.append("ask: a sidecar should travel with its photo, both photo.xmp and photo.jpg.xmp %s" % grp)
-    print("0 ask    %s" % ("OK" if asked and len(grp) == 2 else "FAIL"))
+    want = {"a.jpg": ["a.jpg.xmp"], "b.jpg": ["b.xmp"], "c.jpg": ["c.CR2"], "c.HEIC": ["c.HEIC.xmp", "c.MOV"], "d.CR2": []}
+    if grp != want:
+        fails.append("ask: sidecars, RAWs and clips should travel with their own photo, and no photo hide behind another %s" % grp)
+    print("0 ask    %s" % ("OK" if asked and grp == want else "FAIL"))
 
     # 1. scan
     r = run(HERE / "cull_assist.py", "scan", lib, "--recursive", *sargs, "--models", a.models, *PLACE)
@@ -110,15 +110,6 @@ def main():
         if g != w:
             fails.append("scan %s: missing %s, unexpected %s" % (rel, sorted(g - w), sorted(w - g)))
     print("1 scan   %d photos, %s" % (len(got), "OK" if not fails else "%d mismatches" % len(fails)))
-
-    # 1a. faster re-scans: a second scan reuses every measurement and gives exactly the same result
-    first = json.loads((work / "index.json").read_text(encoding="utf-8"))
-    r = run(HERE / "cull_assist.py", "scan", lib, "--recursive", *sargs, "--models", a.models, *PLACE)
-    again = json.loads((work / "index.json").read_text(encoding="utf-8"))
-    same = r.returncode == 0 and "%d photos already measured" % len(items) in r.stdout and again["items"] == first["items"]
-    if not same:
-        fails.append("rescan: the second scan did not reuse the measurements or changed the result")
-    print("1a cache %s" % ("OK" if same else "FAIL"))
 
     # 1b. coaching: every technical fault is explained with a fix, and the numbers are right
     import coach
@@ -152,12 +143,17 @@ def main():
 
     # 3-6. edit stage (stops at the first step that cannot run)
     import pipeline
+    untried = ""
     colour = bool(pipeline.dt_cli())                     # without darktable only Natural is offered, so only Natural is proved
     for name, step in (("3 edit ", step_edit), ("4 looks", step_looks), ("5 order", step_order), ("6 pages", step_pages)):
         if not colour and name[0] in "45":
             print("%s  SKIPPED: no darktable, offer only the Natural look" % name)
             continue
         f = step(base, keep_dir, work, got, kept, sargs)
+        if f is None:
+            print("%s  SKIPPED: no Node with Playwright, the pages were not tried" % name)
+            untried = " (the pages were not tried: Node or Playwright is missing)"
+            continue
         fails += f
         print("%s  %s" % (name, "OK" if not f else "FAIL"))
         if f and name.startswith("3"):
@@ -178,7 +174,7 @@ def main():
         for f in fails:
             print("  -", f)
         sys.exit(1)
-    print("\nSELF-CHECK PASSED" + ("" if colour else " (Natural look only: darktable is missing)"))
+    print("\nSELF-CHECK PASSED" + ("" if colour else " (Natural look only: darktable is missing)") + untried)
 
 
 def _rd(p):
@@ -259,6 +255,41 @@ def _rubbish_checks(base):
     S_.archive(st, sh, undo=True)
     if not (st / mv["keep.jpg"]).exists():
         f.append("archive: undo did not bring the original back")
+    al, arch = w / "archived.json", "7 Archive/%s/" % sh
+    kj, k2 = st / mv["keep.jpg"], st / "2 Selected" / sh / "keep.CR2"
+    k2.write_bytes(b"raw")                               # an archive cut short: one file moved, the other not
+    (st / arch / "keep.jpg").write_bytes(kj.read_bytes())
+    kj.unlink()
+    al.write_text(json.dumps([["2 Selected/%s/%s" % (sh, n), arch + n] for n in ("keep.jpg", "keep.CR2")]))
+    S_.archive(st, sh)                                   # finishes the rest, and undo still knows both
+    done = not k2.exists() and (st / arch / "keep.CR2").exists()
+    S_.archive(st, sh, undo=True)
+    if not done or not kj.exists() or not k2.exists():
+        f.append("archive: one cut short should be finished and undone whole")
+    k2.unlink()
+    (base / "outside.txt").write_text("x")
+    al.write_text(json.dumps([["2 Selected/%s/x.txt" % sh, "../outside.txt"]]))
+    try:
+        S_.archive(st, sh, undo=True)
+    except SystemExit:
+        pass
+    if not (base / "outside.txt").exists():
+        f.append("archive: undo took a file from outside the studio")
+    al.unlink()
+    c = dict(IC.copies(st, bk, sh))
+    old = dict(c, when="2026-01-01T00:00:00")
+    if not c["ok"] or not go(c, (3, 1))["to_delete"] or go(old, (3, 1))["to_delete"] or IC.plan(w, ["new_e.jpg"], lib, None, c, dt.date(2026, 3, 1))["to_delete"]:
+        f.append("rubbish: a backup check older than the last Apply, or without a finished photo, should not count")
+    if late["to_check"] != ["twin.jpg", "twin.jpg"]:
+        f.append("rubbish: two photos with one name should be left for the owner to check %s" % late["to_check"])
+    log = json.loads((w / "page_moves_cull.json").read_text())
+    (w / "page_moves_cull.json").write_text(json.dumps(dict(log, moves=log["moves"] + [["1 Inbox/blur.MOV", arch + "blur.MOV"]])))
+    if "blur.jpg" not in names(go(c, (3, 1)), "to_delete"):
+        f.append("rubbish: a clip kept in Archive hid its failed photo from the list")
+    (w / "page_moves_cull.json").write_text(json.dumps(dict(log, complete=False)))
+    if go(c, (3, 1))["to_delete"]:
+        f.append("rubbish: an Apply cut short should list nothing")
+    (w / "page_moves_cull.json").write_text(json.dumps(log))
     (bk / mv["only.jpg"]).write_bytes(b"?" * len(mv["only.jpg"]))      # same size, other content
     (bk / mv["keep.jpg"]).unlink()
     c = IC.copies(st, bk, sh)
@@ -299,6 +330,8 @@ def step_phone(base, models):
         small.paste(im.resize((im.width * 3 // 10,) * 2), (80, 160))
         dark.save(box / (name + "_dark.jpg"), quality=92, exif=ex.tobytes())
         small.save(box / (name + "_small.jpg"), quality=92, exif=ex.tobytes())
+    Image.open(FIX / "09" / "IMG_0001.jpg").save(box / "open.jpg", quality=92)      # the camera's photo with the same number
+    (box / "raw.CR2").write_bytes(b"no JPEG next to it" * 99)
     (box / "open.MOV").write_bytes(b"clip")
     (box / "holiday.mov").write_bytes(b"video")
     S_.agree(st, "2026-01-01")                           # the yes given to Claude...
@@ -312,7 +345,7 @@ def step_phone(base, models):
     w = st / "9 Studio files" / sh / "work"
     items = {it["rel"]: it for it in _rd(w / "index.json")["items"]}
     wrong = [r_ for r_, it in items.items() if ("EYES_CLOSED" in it["flags"]) != r_.startswith("shut")]
-    if len(items) != 6 or wrong:
+    if len(items) != 8 or wrong:
         f.append("phone: %d photos, eyes judged wrong on %s" % (len(items), wrong))
     if items["open.HEIC"]["companions"] != ["open.MOV"]:
         f.append("phone: the Live Photo clip does not travel with its photo")
@@ -320,18 +353,19 @@ def step_phone(base, models):
     priv = (st / "Where your photos go.html").read_text(encoding="utf-8")
     if "Claude" in page + priv or "Tell Muse" not in page or "Meta’s privacy policy" not in priv:
         f.append("phone: the pages should name Muse, and only Muse")
-    mv = [["1 Inbox/" + p, "%s/%s/%s" % ("2 Selected" if it["rel"].endswith("HEIC") else "7 Archive", sh, p)]
+    mv = [["1 Inbox/" + p, "%s/%s/%s" % ("2 Selected" if it["rel"].endswith(("HEIC", "open.jpg", "CR2")) else "7 Archive", sh, p)]
           for it in items.values() for p in [it["rel"]] + it["companions"]]
     (w / "page_moves_cull.json").write_text(json.dumps({"when": "2026-01-01T10:00:00Z", "moves": mv}))
     run(HERE / "cull_assist.py", "apply", w / "page_moves_cull.json", "--studio", st)
     sel = st / "2 Selected" / sh
-    if sorted(p.name for p in sel.glob("*")) != ["open.HEIC", "open.MOV", "shut.HEIC"] or [p.name for p in box.glob("*")] != ["holiday.mov"]:
+    if sorted(p.name for p in sel.glob("*")) != ["open.HEIC", "open.MOV", "open.jpg", "raw.CR2", "shut.HEIC"] or [p.name for p in box.glob("*")] != ["holiday.mov"]:
         return f + ["phone: Apply was not repeated correctly"]
     try:
-        S_.apply_moves(st, {"moves": [["1 Inbox/holiday.mov", "../holiday.mov"]]})
+        S_.apply_moves(st, {"moves": [["1 Inbox/holiday.mov", "7 Archive/holiday.mov"], ["1 Inbox/x.mov", "../x.mov"]]})
         f.append("phone: a move out of the studio folder was accepted")
     except SystemExit:
-        pass
+        if not (box / "holiday.mov").exists():
+            f.append("phone: a refused list of moves was half done")
     S_._set(st, gps_in_finished=False)
     eo = w / "edit"
     if run(HERE / "edit_assist.py", "run", sel, "--index", w / "index.json", "--studio", st, "--shoot", sh, "--no-looks").returncode:
@@ -340,7 +374,19 @@ def step_phone(base, models):
     run(HERE / "edit_assist.py", "finalize", sel, "--out", eo, "--decisions", eo / "edit_decisions.json")
     if not PL.load(sel / "open.HEIC")[1].get_ifd(0x8825):
         f.append("phone: the test photo lost its place before the test")
-    for n in ("open_e.jpg", "shut.jpg"):
+    made = sorted(p.name for p in (eo / "final").glob("*"))
+    twin = next((i["out"] for i in _rd(eo / "edit_index.json")["items"] if i.get("out")), "")
+    if len(made) != 3 or twin not in made or "open_e.jpg" not in made:
+        f.append("phone: two photos with one number should give two finished photos, and a RAW alone none %s" % made)
+    heic = twin if "HEIC" in twin else "open_e.jpg"
+    shutil.copytree(eo / "final", st / "3 Finished" / sh)
+    (st / "3 Finished" / sh / twin).unlink()
+    try:
+        S_.archive(st, sh)
+        f.append("phone: archived although one of the two photos with the same number has no finished copy")
+    except SystemExit:
+        pass
+    for n in (heic, "shut.jpg"):
         p = eo / "final" / n
         ex = Image.open(p).getexif() if p.exists() else {}
         if not ex or ex.get_ifd(0x8825) or 0x8825 in ex or ex.get(306, "")[:10] != "2026:01:01":
@@ -358,6 +404,9 @@ def step_clean(base, work):
         if not p.is_file() or ".git" in p.parts or p.suffix.lower() in (".jpg", ".png", ".db", ".onnx", ".pyc"):
             continue
         hit = rx.search(p.read_text(encoding="utf-8", errors="ignore").replace("noreply@", ""))
+        key = re.search(r"(?im)^\S*(secret|password|api_?key|token)\s*[=:]\s*[\w-]{12,}\s*$", p.read_text(encoding="utf-8", errors="ignore"))
+        if key:
+            f.append("clean: %s holds a secret" % p.relative_to(ROOT))
         if hit:
             f.append("clean: %s holds %r" % (p.relative_to(ROOT), hit.group(0)))
     for p in sorted(FIX.rglob("*.jpg")):
@@ -558,16 +607,30 @@ const { chromium } = require('playwright');
  out.junk = await p.evaluate(() => { const was = D.items, x0 = S.x, o = {}; S.x = {};
    D.items = [['best', [], 'keep', 0, 1], ['blur', ['BLUR'], 'discard', 0], ['dark', ['UNDER'], 'discard', 0], ['good', [], 'discard', 0], ['mine', ['BLUR'], 'keep', 0],
      ['only', ['BLUR'], 'discard', 1], ['copy', ['DUP_EXACT'], 'discard', 0, 0, 0], ['lost', ['DUP_EXACT'], 'discard', 1, 0, 5], ['card', ['BLUR', 'DOCUMENT'], 'discard', 0]]
-     .map(([rel, flags, rec, stack, keep, dup_of], i) => { if (!keep) S.x[rel] = 1; return {i, rel, flags, rec, stack, dup_of} });
+     .map(([rel, flags, rec, stack, keep, dup_of], i) => { if (!keep) S.x[rel] = 1; return {i, rel, flags, rec, stack, dup_of, companions: [rel + '.CR2']} });
    const r = D.items.filter(it => out(it) && junk(it)).map(it => it.rel), to = movePairs().map(m => m[1]).filter(t => t.startsWith(P.rubbish)).length;
-   D.items = was; S.x = x0; return {r, to} });
+   const raw = movePairs().filter(m => m[0].endsWith('.CR2')).every(m => m[1].startsWith(P.discard) || m[1].startsWith(P.keep));
+   D.items = was; S.x = x0; return {r, to, raw} });
  // cull: Apply empties the inbox into Selected/<shoot>, Archive/<shoot> and To delete/<shoot>, Undo puts everything back
  await prep(files.map(f => '1 Inbox/' + f), '9 Studio files');
  await p.evaluate(sp => { Object.assign(P, sp); S.x = {}; S.x[D.items[0].rel] = 1; save() }, SP); await wait();
  out.studio = await p.evaluate(async () => { const saved = JSON.parse(await fsRead(P.work + '/decisions.json')).discard;
    const log = await fsApply(movePairs(), 'cull', P.work); return {saved, moved: log.moved, conserved: log.conserved, n: movePairs().length} });
  Object.assign(out.studio, {inbox: await cnt('1 Inbox'), keep: await cnt('2 Selected/S'), disc: await cnt('7 Archive/S') + await cnt('8 To delete/S'), files: files.length});
- out.studio.back = await p.evaluate(() => fsUndo('cull', P.work)); out.studio.inbox_after_undo = await cnt('1 Inbox');
+ out.studio.back = (await p.evaluate(() => fsUndo('cull', P.work))).back; out.studio.inbox_after_undo = await cnt('1 Inbox');
+ // the disk goes away at the second photo: the log still knows the first; Apply again finishes, Undo brings all back
+ out.cut = await p.evaluate(async () => { S.x = {}; const pr = movePairs(), o = {}, F = FileSystemDirectoryHandle.prototype, was = F.removeEntry; let k = 0;
+   F.removeEntry = function (...a) { if (++k === 2) throw new Error('disk gone'); return was.apply(this, a) };
+   try { await fsApply(pr, 'cull', P.work) } catch (e) { o.err = e.message } F.removeEntry = was;
+   const lg = JSON.parse(await fsRead(P.work + '/page_moves_cull.json')), n = async d => { try { return await fsCount(await fsDir(d), false) } catch (e) { return 0 } };
+   o.log = [lg.complete, lg.moves.length + 1]; const s = [0, 0, 0];
+   for (const [a, b] of pr) { const x = await fsExists(a), y = await fsExists(b); if (!x && y) s[0]++; else if (x && !y) s[s[1] || !s[0] ? 2 : 1]++ } o.state = s;
+   const r = await fsApply(pr, 'cull', P.work); o.moved = r.moved; o.conserved = r.conserved; o.keep = await n('2 Selected/S');
+   const u = await fsUndo('cull', P.work); o.back = u.back; o.left = u.left.length; o.inbox = await n('1 Inbox'); return o });
+ out.taken = await p.evaluate(async () => { const pr = movePairs(); await fsApply(pr, 'cull', P.work); await fsWrite(pr[0][0], 'another photo');
+   const u = await fsUndo('cull', P.work); return {back: u.back, left: u.left.length, undone: !!JSON.parse(await fsRead(P.work + '/page_moves_cull.json')).undone} });
+ await p.goto(process.argv[2] + '/bad.html'); await p.waitForTimeout(300);
+ out.bad = await p.evaluate(() => ({s: H.evil, b: document.querySelectorAll('#bad').length}));
  // sidecars on + "keep about 5": the Apply button marks each discard rejected next to it, Undo takes the marks back
  await p.goto(process.argv[2] + '/cull_sc.html'); await p.waitForTimeout(800);
  await prep(files.map(f => '1 Inbox/' + f), '9 Studio files');
@@ -576,7 +639,7 @@ const { chromium } = require('playwright');
  await p.click('#exp'); await p.waitForTimeout(200); await p.click('#exp'); await p.waitForTimeout(2500);
  Object.assign(out.sc, await p.evaluate(async d0 => { let x = ''; try { x = await fsRead(d0 + '.xmp') } catch (e) {}
    const log = JSON.parse(await fsRead(P.work + '/page_moves_cull.json')); return {xmp: x, n: (log.sidecars || []).length, guide: document.getElementById('guide').textContent} }, out.sc.d0));
- out.sc.back = await p.evaluate(() => fsUndo('cull', P.work));
+ out.sc.back = (await p.evaluate(() => fsUndo('cull', P.work))).back;
  out.sc.after = await p.evaluate(async d0 => fsExists(d0 + '.xmp'), out.sc.d0); out.sc.inbox = await cnt('1 Inbox');
  // edit: choices saved as you click; a discard moves the photo and its finished copy to Archive/<shoot>
  await p.goto(process.argv[2] + '/edit/edit_review.html'); await p.waitForTimeout(800);
@@ -624,7 +687,7 @@ def step_pages(base, lib, work, got, kept, sargs):
     import functools, http.server, os, shutil as _sh, subprocess as _sp, threading
     node = _sh.which("node")
     if not node:
-        return []                                        # no browser tooling here: nothing to drive
+        return None                                      # no browser tooling here: nothing to drive
     root = base / "pages_srv"
     if root.exists():
         _sh.rmtree(root)
@@ -645,6 +708,7 @@ def step_pages(base, lib, work, got, kept, sargs):
     import icloud as IC, studio as S_
     _sh.copy2(S_.write_studio_home(base / "studio_home"), root / "studio.html")
     _sh.copy2(base / "studio_home" / "Where your photos go.html", root / "privacy.html")
+    (root / "bad.html").write_text(S_.page("studio.html", {"version": "x", "rows": [], "albums": None, "names": ["a"] * 6, "evil": "x</script><b id=bad>"}), encoding="utf-8")
     _sh.copy2(base / "studio_home" / "Start here.html", root / "start.html")
     _sh.copy2(IC.albums_page({"updated": "1 Jan 2026", "albums": [{"name": "A", "files": ["x.jpg"]}], "to_delete": []},
                              base, base / "studio_home")[0], root / "albums.html")
@@ -667,7 +731,7 @@ def step_pages(base, lib, work, got, kept, sargs):
     finally:
         srv.shutdown()
     if "Cannot find module 'playwright'" in r.stderr:
-        return []
+        return None
     try:
         o = json.loads(r.stdout.strip().splitlines()[-1])
     except Exception:
@@ -689,8 +753,15 @@ def step_pages(base, lib, work, got, kept, sargs):
     if (len(st["saved"]) != 1 or not st["conserved"] or st["moved"] != st["files"] or st["inbox"] != 0 or st["disc"] < 1
             or st["keep"] + st["disc"] != st["files"] or st["back"] != st["moved"] or st["inbox_after_undo"] != st["files"]):
         f.append("pages: the Cull page's Apply should empty the inbox into Selected, Archive and To delete, undoably %s" % st)
-    if o["junk"] != {"r": ["blur", "dark", "copy"], "to": 3}:
-        f.append("pages: To delete should get only failed shots with a better photo kept and copies of kept photos %s" % o["junk"])
+    if o["junk"] != {"r": ["blur", "dark", "copy"], "to": 3, "raw": True}:
+        f.append("pages: To delete should get only failed shots with a better photo kept and copies of kept photos, never a RAW or clip %s" % o["junk"])
+    n, c = st["files"], o["cut"]
+    if c != {"err": "disk gone", "log": [False, 2], "state": [1, 1, n - 2], "moved": n, "conserved": True, "keep": n, "back": n, "left": 0, "inbox": n}:
+        f.append("pages: an Apply cut short should lose nothing, be finished by a second Apply and be undone whole %s" % c)
+    if o["taken"] != {"back": n - 1, "left": 1, "undone": False}:
+        f.append("pages: Undo should say when a file cannot go back %s" % o["taken"])
+    if o["bad"] != {"s": "x</script><b id=bad>", "b": 0}:
+        f.append("pages: a name with </script> in it broke out of the page %s" % o["bad"])
     sc = o["sc"]
     if ("you asked for about 5" not in sc["sub"] or 'xmp:Rating="-1"' not in sc["xmp"] or 'PickLabel="1"' not in sc["xmp"]
             or sc["n"] != 2 or "rejected" not in sc["guide"] or sc["after"] or sc["inbox"] != st["files"]):

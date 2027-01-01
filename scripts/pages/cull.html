@@ -187,7 +187,8 @@ const PICK='<b>&#10003;</b> stays, <b>&#10005;</b> goes to '+DN+', copies and fa
 const GUIDE=fsGuide(document.getElementById('guide'),'Step 1 · Cull',()=>!CAN?PICK+' Then press <b>Save choices</b>.':
  !FS.h?'First press <b>Connect folder</b> at the top right and pick your Photo Studio folder.':PICK+' Then press <b>Apply</b>.');
 const movePairs=()=>{const l=[],seen=new Set();D.items.forEach(it=>{const to=!out(it)?P.keep:junk(it)?P.rubbish:P.discard;if(!to)return;
- [it.rel,...(it.companions||[])].forEach(p=>{if(seen.has(p))return;seen.add(p);l.push([psJoin(P.src,p),psJoin(to,psFlat(P,p))])})});return l};
+ [it.rel,...(it.companions||[])].forEach(p=>{if(seen.has(p))return;seen.add(p);
+  l.push([psJoin(P.src,p),psJoin(p!==it.rel&&to===P.rubbish?P.discard:to,psFlat(P,p))])})});return l};   // a RAW or a clip is never rubbish: it may be the only good copy
 const note=(h,cls)=>GUIDE.say(h,cls);
 const DONE='Tell Claude <b>done</b> and the Edit page is built. <button id="ncopy">Copy “done”</button>';
 const bindDone=()=>{const b=document.getElementById('ncopy');if(b)b.onclick=()=>{navigator.clipboard&&navigator.clipboard.writeText('done');b.textContent='Copied'}};
@@ -210,8 +211,8 @@ EXP.onclick=async()=>{if(!CAN){download();return}
   else note('Moved '+to(P.keep)+' files to '+KN+', '+to(P.discard)+' to '+DN+' and '+to(P.rubbish)+' to '+RN+'. '+(r.conserved?'Every file is accounted for; nothing was deleted.':r.missing.length+' files were not found and stay where they are.')+(sc?' Discards are marked rejected for darktable and digiKam.':'')+
    ' <button id="nundo">Undo</button><br>'+DONE,r.conserved?'ok':'err');
   const u=document.getElementById('nundo');if(u)u.onclick=()=>document.getElementById('undo').click();bindDone()}
- catch(e){note('Stopped, nothing was lost: '+esc(e.message)+'. Check that the folder is still connected and try again.','err')}EXP.disabled=false;EXP.textContent='Apply'};
+ catch(e){note('Stopped, nothing was lost: '+esc(e.message)+'. Check that the folder is still connected, then press <b>Apply</b> to finish, or <b>Undo</b>.','err')}EXP.disabled=false;EXP.textContent='Apply'};
 document.getElementById('undo').onclick=async()=>{if(!FS.h){note('Connect your Photo Studio folder first.');return}
- try{const n=await fsUndo('cull',P.work);note('Put back '+n+' files. Everything is where it was before Apply.','ok')}catch(e){note('There is no Apply to undo in this folder.','err')}};
+ try{const r=await fsUndo('cull',P.work);note(fsUndone(r),r.left.length?'err':'ok')}catch(e){note('There is no Apply to undo in this folder.','err')}};
 lesson();render();
 </script></body></html>

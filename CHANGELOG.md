@@ -1,5 +1,16 @@
 # Changes
 
+- **0.22.0** Fixes from an outside review. No new features.
+  **No photo lost or hidden:** a camera photo and a phone photo with the same number (`IMG_1.jpg`, `IMG_1.HEIC`) are
+  two photos, each with its own finished copy; the RAW or clip of a failed shot goes to `7 Archive`, never to
+  `8 To delete`; Apply writes its log before it moves anything, so after an interruption Apply finishes and Undo brings
+  everything back, and Undo says when a file could not go back; the same for `icloud.py archive`, which only touches
+  its own shoot; a RAW without a JPEG no longer stops the Edit step; finalize stops if two photos would share a name.
+  **Removed:** the scan cache (a pickle file, which could run code if someone swapped it) and the bundled `darktablerc`
+  (darktable writes its own; the looks come out the same).
+  **Closed:** a name holding `</script>` cannot break a page; a backup check counts only if it is newer than the last
+  Apply and covers every finished photo; the self-check says when it could not try the pages, and looks for secrets;
+  the GitHub workflow can only read; `.gitignore` keeps photos and personal files out.
 - **0.21.1** **Added:** `icloud.py copies --copy` makes the backup before it checks it: Finished to `3 Finished`, every
   other good original to `7 Archive`. It never overwrites or removes anything there, and never copies `8 To delete`.
 - **0.21.0** Claude or Muse, and folders in layers.

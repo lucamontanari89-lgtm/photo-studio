@@ -445,6 +445,17 @@ def outrel(rel):
     return str(p.with_name(stem + ".jpg"))
 
 
+def own_name(name, rel, used):
+    """name, or IMG_1_HEIC_e.jpg when another photo of the shoot already has IMG_1_e.jpg. used: names taken, lower case."""
+    p, k = Path(name), 1
+    base, tail = (p.stem[:-len(EDITED_SUFFIX)], EDITED_SUFFIX) if p.stem.endswith(EDITED_SUFFIX) else (p.stem, "")
+    while name.lower() in used:
+        name = str(p.with_name("%s_%s%s%s%s" % (base, Path(rel).suffix[1:].upper(), k if k > 1 else "", tail, p.suffix)))
+        k += 1
+    used.add(name.lower())
+    return name
+
+
 def is_studio_edit(p, exif=None):
     """True for a photo Photo Studio already finished: the _e name, the EXIF Software tag, or (before 0.14) the
     exact sRGB profile Photo Studio embeds (phones embed Display P3, cameras none)."""
