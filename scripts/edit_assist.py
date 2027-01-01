@@ -18,7 +18,7 @@ from pathlib import Path
 import plan as P
 import studio as S_
 __version__ = S_.VERSION
-from pipeline import LOOKS, available_looks, load, outrel, render, roll_angle, save
+from pipeline import LOOKS, available_looks, load, outrel, own_name, render, roll_angle, save
 
 HERE = Path(__file__).resolve().parent
 PREVIEW_PX = 1600            # previews are rendered from a working copy this size; finalize renders full size
@@ -79,11 +79,13 @@ def _init():
     cv2.setNumThreads(1)
 
 
+SKIP = {"SCREENSHOT", "DOCUMENT", "UNREADABLE"}
+
+
 def _preview(job):
     """One photo: every look, with and without corrections, straightened and not."""
     root, it, adj, looks, tsize, tq = job
     rel = it["rel"]
-    im = small_copy(root / rel, PREVIEW_PX)
     rec = {"rel": rel, "i": it["i"], "time": it["time"], "flags": it["flags"], "tags": it.get("tags", []), "notes": [],
            "companions": [c for c in it.get("companions", []) if c != rel]}
     if it.get("cull_rel"):
@@ -96,6 +98,10 @@ def _preview(job):
     if {"SCREENSHOT", "DOCUMENT"} & set(it["flags"]) or it.get("private"):
         rec["status"] = "skipped_document"
         return rec, None
+    if "UNREADABLE" in it["flags"]:                      # a RAW without its JPEG, or a damaged file: kept, not edited
+        rec["status"] = "skipped_unreadable"
+        return rec, None
+    im = small_copy(root / rel, PREVIEW_PX)
     tilt = it.get("tilt") if "TILT" in it["flags"] else None
     if tilt:
         tilt, why = roll_angle(im, tilt)
@@ -151,7 +157,7 @@ def cmd_run(a):
     print("1/3 measuring %d photos..." % len(keep))
     meas = {}
     for it in keep:
-        if not ({"SCREENSHOT", "DOCUMENT"} & set(it["flags"]) or it.get("private")):
+        if not (SKIP & set(it["flags"]) or it.get("private")):
             meas[it["rel"]] = P.measure(small_copy(root / it["rel"], 700), it.get("tags", []))
     adjust = P.plan(keep, meas)
     c = {k: sum(1 for v in adjust.values() if k in v) for k in ("dn", "da", "sky")}
@@ -184,6 +190,11 @@ def cmd_run(a):
         if s0:
             start[rec["rel"]] = s0
 
+    used = set()
+    for r in items:                                      # noted only where two photos would get the same finished name
+        o = own_name(outrel(r["rel"]), r["rel"], used) if r["status"] == "edited" else None
+        if o and o != outrel(r["rel"]):
+            r["out"] = o
     meta = {"title": a.title or root.name, "created": dt.datetime.now().isoformat(timespec="seconds"),
             "version": __version__, "default_look": look,
             "looks": [{"id": k, "name": LOOKS[k][0], "desc": LOOKS[k][1]} for k in looks],
@@ -216,10 +227,7 @@ def cmd_run(a):
 
 
 def _final(job):
-    root, dest, r, ch, look, colour, crop, gps = job
-    o = outrel(r["rel"]) if ch != "original" else r["rel"]
-    if ch == "original" and not gps:                     # unedited, but written again: the file itself holds the place
-        o = str(Path(o).with_suffix(".jpg"))
+    root, dest, r, ch, look, colour, crop, gps, o = job
     (dest / o).parent.mkdir(parents=True, exist_ok=True)
     if ch == "original" and gps:
         shutil.copy2(root / r["rel"], dest / o)
@@ -322,6 +330,9 @@ def cmd_finalize(a):
     d = json.loads(Path(a.decisions).read_text(encoding="utf-8"))
     batch = d.get("look") or meta.get("default_look", "natural")
     gps = S_.settings(root.parents[1]).get("gps_in_finished", True)      # root = <studio>/2 Selected/<shoot>
+    dest, used = Path(a.dest).resolve() if a.dest else out / "final", set()
+    if dest == root:
+        raise SystemExit("the finished photos need their own folder, not the one with the originals")
     jobs, discard = [], [r for r in meta["items"] if d.get("choice", {}).get(r["rel"]) == "discard"]
     for r in meta["items"]:
         if r["status"] != "edited" or r in discard:
@@ -329,14 +340,22 @@ def cmd_finalize(a):
         look = d.get("looks", {}).get(r["rel"], batch)
         if look not in LOOKS:
             raise SystemExit("unknown look %r for %s" % (look, r["rel"]))
-        jobs.append((root, Path(a.dest).resolve() if a.dest else out / "final", r, d.get("choice", {}).get(r["rel"], "edit"), look,
-                     d.get("colour", {}).get(r["rel"]), d.get("crop", {}).get(r["rel"]), gps))
+        ch = d.get("choice", {}).get(r["rel"], "edit")
+        o = r.get("out") or outrel(r["rel"])
+        if ch == "original":                             # without its place it is written again, as a JPEG
+            o = r["rel"] if gps else str(Path(r["rel"]).with_suffix(".jpg"))
+            if r.get("out") and not gps:
+                o = r["out"].replace("_e.jpg", ".jpg")
+        if o.lower() in used:
+            raise SystemExit("nothing made: two photos would be called %s" % o)
+        used.add(o.lower())
+        jobs.append((root, dest, r, ch, look, d.get("colour", {}).get(r["rel"]), d.get("crop", {}).get(r["rel"]), gps, o))
     done = _run_all(_final, jobs, a.workers)
     n = {}
     for ch, look in done:
         key = "original" if ch == "original" else "%s%s" % (look, " (not straightened)" if ch == "nostraighten" else "")
         n[key] = n.get(key, 0) + 1
-    print("final: %d photos %s -> %s" % (len(done), n, Path(a.dest) if a.dest else out / "final"))
+    print("final: %d photos %s -> %s" % (len(done), n, dest))
     # photos discarded on the page are not rendered: the page's Apply already moved them to Archive
 
 

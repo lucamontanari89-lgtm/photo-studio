@@ -254,7 +254,8 @@ def km(a, b):
 
 
 def list_items(root, recursive):
-    """One item per shot: the JPEG (or HEIC) is the photo; its RAW, sidecars and Live Photo clip travel with it."""
+    """One item per shot: the JPEG (or HEIC) is the photo; its RAW, sidecars and Live Photo clip travel with it.
+    Two pictures with one name (a camera's IMG_0001.jpg, a phone's IMG_0001.HEIC) are two photos."""
     files = root.rglob("*") if recursive else root.glob("*")
     shots = {}
     for f in files:
@@ -270,12 +271,18 @@ def list_items(root, recursive):
             shots.setdefault((str(rel.parent), stem), []).append(rel)
     items = []
     for group in shots.values():
-        media = [r for r in group if r.suffix.lower() in MEDIA_EXT]
+        media = sorted((r for r in group if r.suffix.lower() in MEDIA_EXT), key=lambda r: (r.suffix.lower() in RAW_EXT, r.name))
         if not media:
             continue
-        media.sort(key=lambda r: (r.suffix.lower() in RAW_EXT, r.name))   # the JPEG leads, its RAW follows
-        items.append({"rel": media[0].as_posix(),
-                      "companions": sorted(r.as_posix() for r in group if r != media[0])})
+        photos = [r for r in media if r.suffix.lower() not in RAW_EXT] or media[:1]     # a RAW alone is listed, not opened
+        heic = [p for p in photos if p.suffix.lower() in (".heic", ".heif")]
+        phone, camera = (heic or photos)[0], ([p for p in photos if p not in heic] or photos)[0]
+        mine = {p: [] for p in photos}
+        for r in group:
+            if r not in mine:             # named after one photo: that one's; a clip or .aae: the phone's; a RAW: the camera's
+                named = next((p for p in photos if r.stem.lower() == p.name.lower()), None)
+                mine[named or (phone if r.suffix.lower() in CLIP_EXT | {".aae"} else camera)].append(r)
+        items += [{"rel": p.as_posix(), "companions": sorted(r.as_posix() for r in mine[p])} for p in photos]
     return items
 
 
@@ -1084,33 +1091,6 @@ def studio_args(a):
         a.tz = st.get("timezone") or ""
 
 
-def _jpeg(im):
-    b = io.BytesIO()
-    im.save(b, "JPEG", quality=88)
-    return b.getvalue()
-
-
-def _cache_key(a):
-    return [__version__, a.faces, a.scene, a.home, a.tz]          # change any of these and everything is re-measured
-
-
-def load_cache(work, a):
-    """Faster re-scans: what each photo measured, keyed by its content (sha1), kept in the work folder.
-    Photos added to the inbox later are the only ones measured again."""
-    import pickle
-    p = work / "scan_cache.pkl"
-    try:
-        c = pickle.loads(p.read_bytes())
-        return c["photos"] if c.get("key") == _cache_key(a) else {}
-    except Exception:
-        return {}
-
-
-def save_cache(work, a, photos):
-    import pickle
-    (work / "scan_cache.pkl").write_bytes(pickle.dumps({"key": _cache_key(a), "photos": photos}))
-
-
 def cmd_scan(a):
     S_.use(a.studio, a.assistant)
     S_.ask_first(a.studio, a.sample)
@@ -1127,22 +1107,12 @@ def cmd_scan(a):
     scene = Scene(models, a.scene)
     print("faces: %s %s| scene model: %s %s" % (faces.kind, faces.note, "on" if scene.ok else "off", scene.note))
     data = {}
-    cache = load_cache(work, a)
-    fresh, reused = {}, 0
     for n, it in enumerate(items):
         p = root / it["rel"]
         it["flags"], it["tags"] = [], []
         try:
             raw_bytes = p.read_bytes()
             it["sha1"], it["bytes"] = hashlib.sha1(raw_bytes).hexdigest(), len(raw_bytes)
-            hit = cache.get(it["sha1"])
-            if hit:                                       # measured on an earlier run: same file, same tools
-                fields, e, th, fc = hit
-                it.update(fields)
-                data[it["rel"]] = (e, Image.open(io.BytesIO(th)), Image.open(io.BytesIO(fc)) if fc else None)
-                fresh[it["sha1"]] = hit
-                reused += 1
-                continue
             im, exif = load_preview(p)
             t, src = capture_time(p, exif)
             it["exif"] = exif_meta(exif)
@@ -1182,15 +1152,8 @@ def cmd_scan(a):
             if off is not None:
                 it["sun"] = round(sun_elevation(t - dt.timedelta(hours=off), loc[0], loc[1]), 1)
                 it["sun_src"] = "gps" if it["exif"].get("lat") is not None else "home"
-        e, th, fc = data[it["rel"]]
-        if th is not None and "UNREADABLE" not in it["flags"]:
-            fresh[it["sha1"]] = ({k: v for k, v in it.items() if k not in ("rel", "companions", "flags", "tags")}, e,
-                                 _jpeg(th), _jpeg(fc) if fc is not None else None)
         if (n + 1) % 25 == 0:
             print("  %d/%d" % (n + 1, len(items)))
-    save_cache(work, a, fresh)
-    if reused:
-        print("  %d photos already measured on an earlier run, %d new" % (reused, len(items) - reused))
     items.sort(key=lambda it: (it["time"], it["rel"]))
     thumbs, faces_img = {}, {}
     for i, it in enumerate(items):

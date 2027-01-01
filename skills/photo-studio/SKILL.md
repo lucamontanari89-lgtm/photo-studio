@@ -95,7 +95,6 @@ offered: say so in one sentence.
 1. Stage `9 Studio files/settings.json` and `taste.md` first and check the OK (Rules); then stage
    `1 Inbox` and copy everything into the local studio;
    `cull_assist.py scan "<studio>/1 Inbox" --recursive --studio <studio> --shoot "<shoot>" --models <MODELS>`.
-   Re-scans are cached.
 2. **Claude looks; the scan only organises.** Read every contact sheet (`work/sheets`) and build larger
    montages of each moment's candidates; judge subject, moment, light, story, by `taste.md`. Check
    focus on the eyes with the scan's numbers, never on a thumbnail.
@@ -119,7 +118,7 @@ offered: say so in one sentence.
 5. The user reviews and presses Apply (keepers → `2 Selected/<shoot>`, the rest →
    `7 Archive/<shoot>`). Only these go to `8 To delete/<shoot>`: an exact copy of a kept photo; a photo the scan found
    dark, blurred, accidental or with eyes closed, that Claude also discarded, when another photo of its scene is
-   kept. So never mark "discard" an heirloom or a photo `taste.md` protects. A moment's only photo is always archived.
+   kept. Their RAW files and clips go to `7 Archive`. So never mark "discard" an heirloom or a photo `taste.md` protects. A moment's only photo is always archived.
    Older shoots have `8 Discarded` instead: leave it as it is.
 
 Tie-breakers between near-equal frames: `references/canon-cull.md`.
@@ -171,7 +170,9 @@ user to check that it says so. Check right after copying: files it later keeps o
 from a listing of that library, the finished photos to send and two lists. `to_archive`: originals with a
 finished copy and the rest of the archive. `to_delete`: what Apply put in `8 To delete`. Nothing is listed for deletion, and nothing in
 `to_archive` should leave the library, until 30 days after the cull and until `icloud.py copies <studio>
-<backup folder> --shoot "<shoot>" --out copies.json` says OK (pass it to `plan --copies`). Say what `waiting_for` holds in one line.
+<backup folder> --shoot "<shoot>" --out copies.json` says OK (pass it to `plan --copies`). Run `copies` after the last Apply and with every finished
+photo in place: an older check does not count. Say what `waiting_for` holds in one line, and name what is in `to_check` (two
+photos of the shoot share that name: the user looks at them).
 `icloud.py dupes` finds exact duplicates. These are lists for the
 user. The plugin never uploads, never signs in and never deletes; sending photos or making albums
 online is the user's own step.

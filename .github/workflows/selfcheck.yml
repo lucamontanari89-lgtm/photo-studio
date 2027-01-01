@@ -1,5 +1,7 @@
 name: self-check
 on: [push, pull_request]
+permissions:
+  contents: read
 jobs:
   selfcheck:
     runs-on: ubuntu-24.04

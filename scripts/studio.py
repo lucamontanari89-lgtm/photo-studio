@@ -153,12 +153,16 @@ def ask_first(studio, sample=False):
 def apply_moves(studio, log):
     """Repeat in this copy of the studio folder what the page's Apply did on the user's computer (its
     page_moves_*.json). Only from the inbox, Selected or Finished, only into Selected, Archive or To delete."""
-    root, n = Path(studio).resolve(), 0
+    if log.get("undone") or log.get("complete") is False:
+        raise SystemExit("refused: that Apply was undone or cut short; press Apply on the page again")
+    root, n, todo = Path(studio).resolve(), 0, []
     for src, dst in log["moves"]:
         s, d = (root / src).resolve(), (root / dst).resolve()
         if not any(s.is_relative_to(root / x) for x in (INBOX, KEEP, EDITED)) or \
                 not any(d.is_relative_to(root / x) for x in (KEEP, ARCHIVE, DELETE, OLD_DISCARD)):
             raise SystemExit("refused: %s -> %s is not a Photo Studio move" % (src, dst))
+        todo.append((s, d))
+    for s, d in todo:                                    # nothing moves unless every move is allowed
         if s.exists() and not d.exists():
             d.parent.mkdir(parents=True, exist_ok=True)
             s.rename(d)
@@ -172,14 +176,23 @@ def archive(studio, shoot, undo=False):
     root = Path(studio)
     a, b = root / KEEP / shoot, root / ARCHIVE / shoot
     log = root / WORK / shoot / "work" / "archived.json"
+    past = [(s, d) for s, d in json.loads(log.read_text(encoding="utf-8")) if (root / d).exists()] if log.exists() else []    # really moved
+    for s, d in past:
+        if not (root / s).resolve().is_relative_to(a.resolve()) or not (root / d).resolve().is_relative_to(b.resolve()):
+            raise SystemExit("refused: %s -> %s is not one of this shoot's moves" % (s, d))
     if undo:
-        pairs = [(d, s) for s, d in json.loads(log.read_text(encoding="utf-8"))] if log.exists() else []
+        pairs = [(d, s) for s, d in past]
     else:
         done = {p.stem[:-2] if p.stem.endswith("_e") else p.stem for p in (root / EDITED / shoot).rglob("*") if p.is_file()}
+        names = {p.name.lower() for p in (root / EDITED / shoot).rglob("*")}
         ei = root / WORK / shoot / "work" / "edit" / "edit_index.json"
-        never = {Path(i["rel"]).stem for i in json.loads(ei.read_text(encoding="utf-8"))["items"] if i["status"] != "edited"} if ei.exists() else set()
+        rows = json.loads(ei.read_text(encoding="utf-8"))["items"] if ei.exists() else []
+        never = {i["rel"] for i in rows if i["status"] != "edited"}
+        own = {i["rel"]: i["out"] for i in rows if i.get("out")}        # two photos share a name: each needs its own finished copy
+        ok = lambda p: p.name in never or ({own[p.name].lower(), p.name.lower(), own[p.name].lower().replace("_e.jpg", ".jpg")} & names
+                                           if p.name in own else p.stem in done)
         files = [p for p in sorted(a.rglob("*")) if p.is_file()]
-        left = [p.name for p in files if p.suffix.lower() in PHOTOS and p.stem not in done | never]
+        left = [p.name for p in files if p.suffix.lower() in PHOTOS and not ok(p)]
         if left or not files:
             raise SystemExit("nothing moved: %s" % ("no finished copy yet of " + ", ".join(left[:5]) if left else "Selected is empty"))
         pairs = [(p.relative_to(root).as_posix(), (b / p.relative_to(a)).relative_to(root).as_posix()) for p in files]
@@ -188,7 +201,7 @@ def archive(studio, shoot, undo=False):
         raise SystemExit("nothing moved: %s is already there" % clash[0])
     if not undo:
         log.parent.mkdir(parents=True, exist_ok=True)
-        log.write_text(json.dumps(pairs, indent=1), encoding="utf-8")
+        log.write_text(json.dumps(past + pairs, indent=1), encoding="utf-8")
     for s, d in pairs:
         if (root / s).exists():
             (root / d).parent.mkdir(parents=True, exist_ok=True)
@@ -220,8 +233,8 @@ def page(name, data, extra=None, assistant="Claude"):
     html = html.replace("/*__FOLDER_JS__*/", (HERE / "folder.js").read_text(encoding="utf-8"))
     html = html.replace("__POLICY__", ASSISTANTS[assistant]).replace("Claude", assistant)   # before any data goes in
     for k, v in (extra or {}).items():
-        html = html.replace(k, v)
-    return html.replace("__DATA__", json.dumps(data, ensure_ascii=False))
+        html = html.replace(k, v.replace("<", "\\u003c"))                     # all json: a name can never close the script
+    return html.replace("__DATA__", json.dumps(data, ensure_ascii=False).replace("<", "\\u003c"))
 
 
 def write_cover(pg, im):
