@@ -51,7 +51,7 @@ background:rgba(0,0,0,.45);color:#fff;border:1.5px solid rgba(255,255,255,.85)}
 <div id="tip"></div>
 <script>
 /*__FOLDER_JS__*/
-const D=__DATA__,TH=__THUMBS__,BIG=__BIG__,TF=__FACES__,P=D.paths,DN=psName(P.discard),KN=psName(P.keep);
+const D=__DATA__,TH=__THUMBS__,BIG=__BIG__,TF=__FACES__,P=D.paths,DN=psName(P.discard),RN=psName(P.rubbish),KN=psName(P.keep);
 const KEY='cull5:'+D.root+':'+D.created+':'+(D.rec_version||'');
 const REC=D.items.some(i=>i.rec);
 const PRIV=it=>!!it.private||it.flags.includes('DOCUMENT');
@@ -60,8 +60,8 @@ const L={BLUR:'Out of focus',SOFT:'Slightly soft','MOTION?':'Motion blur',FOCUS_
  ACCIDENT:'Accidental shot','FINGER?':'Something over the lens',EYES_CLOSED:'Eyes closed',EYES_HALF:'Eyes half closed',FACE_CUT:'Face cut by the edge',
  DUP_EXACT:'Exact duplicate of another photo',DUP_COPY:'A copy of another photo',SCREENSHOT:'Screenshot',DOCUMENT:'Document',
  UNREADABLE:'This file could not be opened',STUDIO_EDITED:'Already finished by Photo Studio'};
-/* state: S.x = photos marked for Discarded */
-const recInit=()=>{const x={};D.items.forEach(it=>{if(it.rec==='discard'||it.rec==='record')x[it.rel]=1});return{x}};   // documents go to Discarded unless selected
+/* state: S.x = photos not kept */
+const recInit=()=>{const x={};D.items.forEach(it=>{if(it.rec==='discard'||it.rec==='record')x[it.rel]=1});return{x}};   // documents go to the archive unless selected
 let S=null;try{S=JSON.parse(localStorage.getItem(KEY))}catch(e){}
 if(!S&&D.user_decisions){S={x:{}};D.user_decisions.discard.forEach(r=>S.x[r]=1)}
 if(!S)S=REC?recInit():{x:{}};
@@ -74,9 +74,15 @@ let view='all',cur=null,cmpStack=null,hov=null;
 const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const visible=it=>view==='all'||state(it)===view;
 const fmtDate=t=>new Date(t).toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'long',year:'numeric'});
+/* what may really go: an exact copy of a kept photo, or a failed shot (dark, blurred, accidental, eyes closed) that Claude
+   also discarded while another photo of the same scene is kept. Anything else not kept is a good original: archive. */
+const BAD=['UNDER','BLUR','ACCIDENT','EYES_CLOSED'];
+function junk(it){if(it.private||it.flags.includes('DOCUMENT')||it.flags.includes('SCREENSHOT'))return false;
+ if(it.flags.includes('DUP_EXACT')){const o=D.items.find(x=>x.i===it.dup_of);if(o&&!out(o))return true}
+ return it.rec==='discard'&&it.flags.some(f=>BAD.includes(f))&&it.stack!=null&&D.items.some(x=>x!==it&&x.stack===it.stack&&!out(x))}
 /* one plain line per photo, only when there is something to say */
 function reason(it){const mine=it.rec==='discard'||it.rec==='record'?it.rec_why:'';
- if(out(it))return mine||'You marked this for Discarded.';
+ if(out(it))return (mine||'You chose not to keep this.')+(junk(it)?' Goes to '+RN+'.':'');
  if(mine)return 'You selected this. Claude suggested discarding it: '+mine;
  if(it.rec==='keep'&&it.rec_why)return it.rec_why;
  if(!REC){const f=it.flags.find(f=>L[f]);return f?L[f]:''}return ''}
@@ -96,7 +102,7 @@ function card(it,hidden){const c=document.createElement('div');const st=state(it
  c.querySelector('.tog').onclick=e=>{e.stopPropagation();toggle(it)};
  if(hidden)c.querySelector('.more').onclick=e=>{e.stopPropagation();openCompare(it.stack)};
  c.onmouseenter=()=>hov=it;c.onmouseleave=()=>{if(hov===it)hov=null};
- tipOn(c.querySelector('.tog'),()=>st==='keep'?'<b>Selected</b>Click to move it to Discarded instead.':'<b>'+(it.rec==='record'?'Document':'Discarded')+'</b>Click to select it instead.');
+ tipOn(c.querySelector('.tog'),()=>st==='keep'?'<b>Selected</b>Click not to keep it.':'<b>'+(it.rec==='record'?'Document':'Discarded')+'</b>Click to select it instead.');
  return c}
 function shown(items){ /* in All: per group of similar photos, the selected ones (or the first when none), with the rest counted */
  if(view!=='all')return items.map(it=>[it,0]);const res=[],done=new Set();
@@ -136,7 +142,7 @@ function coachHTML(it,st){const c=it.coach||{},good=c.good||[];let iss=(c.issues
 /* large view: the real photo from the folder when it is connected, the page's own preview otherwise */
 const V=document.getElementById('viewer'),URLS={};
 async function realURL(it){if(URLS[it.i])return URLS[it.i];if(!FS.h||!/\.(jpe?g|png)$/i.test(it.rel))return null;
- for(const p of [psJoin(P.src,it.rel),psJoin(P.keep,psFlat(P,it.rel)),psJoin(P.discard,psFlat(P,it.rel))]){
+ for(const p of [psJoin(P.src,it.rel),psJoin(P.keep,psFlat(P,it.rel)),psJoin(P.discard,psFlat(P,it.rel)),psJoin(P.rubbish,psFlat(P,it.rel))]){
   try{const [dp,f]=fsSplit(p);const file=await (await (await fsDir(dp)).getFileHandle(f)).getFile();return URLS[it.i]=URL.createObjectURL(file)}catch(e){}}return null}
 function list(){return shown(D.items.filter(visible)).map(x=>x[0])}
 function openViewer(it){cmpStack=null;cur=it;V.classList.add('open');drawViewer()}
@@ -177,10 +183,10 @@ document.getElementById('rst').onclick=()=>{S=REC?recInit():{x:{}};save();render
 document.getElementById('clr').onclick=()=>{S={x:{}};save();render()};
 /* Apply: the page works in the studio folder. Choices are saved as you click; Apply moves the photos (never deletes). */
 const EXP=document.getElementById('exp'),CAN=!!window.showDirectoryPicker;
-const PICK='<b>&#10003;</b> stays, <b>&#10005;</b> goes to '+DN+(REC?'; Claude has marked its picks':'')+'. Click a mark to change it, a photo to see it large and why.';
+const PICK='<b>&#10003;</b> stays, <b>&#10005;</b> goes to '+DN+', copies and failed shots to '+RN+(REC?'; Claude has marked its picks':'')+'. Click a mark to change it, a photo to see it large and why.';
 const GUIDE=fsGuide(document.getElementById('guide'),'Step 1 · Cull',()=>!CAN?PICK+' Then press <b>Save choices</b>.':
  !FS.h?'First press <b>Connect folder</b> at the top right and pick your Photo Studio folder.':PICK+' Then press <b>Apply</b>.');
-const movePairs=()=>{const l=[],seen=new Set();D.items.forEach(it=>{const to=out(it)?P.discard:P.keep;if(!to)return;
+const movePairs=()=>{const l=[],seen=new Set();D.items.forEach(it=>{const to=!out(it)?P.keep:junk(it)?P.rubbish:P.discard;if(!to)return;
  [it.rel,...(it.companions||[])].forEach(p=>{if(seen.has(p))return;seen.add(p);l.push([psJoin(P.src,p),psJoin(to,psFlat(P,p))])})});return l};
 const note=(h,cls)=>GUIDE.say(h,cls);
 const DONE='Tell Claude <b>done</b> and the Edit page is built. <button id="ncopy">Copy “done”</button>';
@@ -192,8 +198,8 @@ let armed=null;
 PILL=fsPill(document.getElementById('fspill'),()=>{GUIDE.refresh();fsWrite(P.work+'/decisions.json',decText()).catch(()=>{})});
 EXP.onclick=async()=>{if(!CAN){download();return}
  if(!FS.h){note('Connect your Photo Studio folder first: press <b>Connect folder</b> and pick the folder that contains “'+psName(P.src)+'”.');document.getElementById('fspill').click();return}
- const n=Object.keys(S.x).length,k=D.items.length-n;
- if(!armed){EXP.textContent='Move '+k+' to '+KN+', '+n+' to '+DN+'?';note('Press the blue button again to move them. Nothing is deleted.');
+ const n=Object.keys(S.x).length,k=D.items.length-n,j=D.items.filter(it=>out(it)&&junk(it)).length;
+ if(!armed){EXP.textContent='Move '+k+' to '+KN+', '+(n-j)+' to '+DN+(j?', '+j+' to '+RN:'')+'?';note('Press the blue button again to move them. Nothing is deleted.');
   armed=setTimeout(()=>{armed=null;EXP.textContent='Apply';note(null)},5000);return}
  clearTimeout(armed);armed=null;EXP.textContent='Moving…';EXP.disabled=true;
  try{await fsWrite(P.work+'/decisions.json',decText());const r=await fsApply(movePairs(),'cull',P.work);
@@ -201,7 +207,7 @@ EXP.onclick=async()=>{if(!CAN){download();return}
   if(D.sidecars){const why={};D.items.forEach(it=>{if(out(it))why[psJoin(P.src,it.rel)]=it.rec==='discard'||it.rec==='record'?it.rec_why||'':''});
    sc=await fsSidecars(r.moves.filter(m=>m[0] in why&&/\.(jpe?g|heic|heif|png|tiff?)$/i.test(m[1])).map(m=>[m[1],why[m[0]]]),'cull',P.work)}
   if(!r.moved&&r.missing.length)note('Nothing was moved: the photos are no longer in “'+psName(P.src)+'”. If you already pressed Apply, this shoot is done here. '+DONE,'err');
-  else note('Moved '+to(P.keep)+' files to '+KN+' and '+to(P.discard)+' to '+DN+'. '+(r.conserved?'Every file is accounted for; nothing was deleted.':r.missing.length+' files were not found and stay where they are.')+(sc?' Discards are marked rejected for darktable and digiKam.':'')+
+  else note('Moved '+to(P.keep)+' files to '+KN+', '+to(P.discard)+' to '+DN+' and '+to(P.rubbish)+' to '+RN+'. '+(r.conserved?'Every file is accounted for; nothing was deleted.':r.missing.length+' files were not found and stay where they are.')+(sc?' Discards are marked rejected for darktable and digiKam.':'')+
    ' <button id="nundo">Undo</button><br>'+DONE,r.conserved?'ok':'err');
   const u=document.getElementById('nundo');if(u)u.onclick=()=>document.getElementById('undo').click();bindDone()}
  catch(e){note('Stopped, nothing was lost: '+esc(e.message)+'. Check that the folder is still connected and try again.','err')}EXP.disabled=false;EXP.textContent='Apply'};

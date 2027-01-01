@@ -21,7 +21,7 @@ h2{font-size:13px;font-weight:600;color:var(--muted);text-transform:uppercase;le
 <div class="foot"><span>photo-studio <span id="ver"></span> · <a href="Where%20your%20photos%20go.html">Where your photos go</a></span><button class="fspill" id="fspill"></button></div>
 </main><script>
 /*__FOLDER_JS__*/
-const H=__DATA__,[IN,KP,DS,ED,WK]=H.names;
+const H=__DATA__,[IN,KP,,ED,WK]=H.names;
 document.getElementById('ver').textContent=H.version;
 let rows=H.rows.map(r=>Object.assign({},r)),inbox=0,live=false;
 const esc=t=>String(t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -53,7 +53,7 @@ async function read(){const cnt=async p=>{try{return await fsCount(await fsDir(p
   try{r.i=JSON.parse(await fsRead(w+'/work/icloud.json'))}catch(e){}
   try{const log=JSON.parse(await fsRead(w+'/work/page_moves_cull.json'));r.applied=!log.undone}catch(e){}
   r.saved=await fsExists(w+'/work/edit/edit_decisions.json');
-  r.k=await cnt(KP+'/'+s);r.d=await cnt(DS+'/'+s);r.e=await cnt(ED+'/'+s);fresh.push(r)}
+  r.k=await cnt(KP+'/'+s);r.e=await cnt(ED+'/'+s);fresh.push(r)}
  rows=fresh;inbox=await cnt(IN);live=true;draw()}
 if(H.albums){document.getElementById('albums').hidden=false;document.getElementById('albsum').textContent=H.albums}
 fsPill(document.getElementById('fspill'),read);draw();

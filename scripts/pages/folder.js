@@ -1,7 +1,7 @@
 /* folder.js - the pages work inside the user's own folder.
    Chrome / Edge File System Access: the user allows the Photo Studio folder once (it contains 9 Studio files); the
    pages save choices there as they are made and move photos between the step folders (1 Inbox -> 2 Selected /
-   8 Discarded, ...). Never deletes: a move is copy, verify the size, then remove the original. Every move is logged
+   7 Archive, ...). Never deletes: a move is copy, verify the size, then remove the original. Every move is logged
    and can be undone. Shared by every page (inlined at build time); the self-check drives it on a private test folder. */
 const FS={h:null,name:''};
 /* where things live (studio.py paths), relative to the allowed folder */

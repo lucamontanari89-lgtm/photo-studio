@@ -6,15 +6,19 @@ Everything here works on lists and files in the studio folder. It never talks to
 whatever sends photos to an online library, or makes albums there, happens outside the plugin.
 
   plan    one finished shoot -> plan.json: the finished photos to send, the album they form, and a
-          "to delete" list: the originals that now have a finished copy and the shoot's discards that are
-          still in the library, each with its capture time. A name is never proof: two cameras reuse
-          IMG_0001, so a match needs the same size in bytes or the same capture time to the second.
+          two lists for the owner. to_delete: exact duplicates and clear technical failures, only after
+          GRACE_DAYS and once `copies` has passed. to_archive: every other discard and the originals that
+          have a finished copy; they belong on the backup disk, then can leave the library. A name is
+          never proof: two cameras reuse IMG_0001, so a match needs the same size in bytes or the same
+          capture time to the second.
+  copies  one shoot's Selected, Finished and Archive against the backup disk, file by file (sha256).
+  archive after Finished: the originals move from Selected to Archive (--undo brings them back to edit again).
   dupes   exact duplicates in a folder listing: same size first, then the same content (sha1 of staged
           copies). Keeps the oldest name of each group.
   albums  build '4 iCloud albums.html': a read-only mirror of the albums as they are online (from an albums
           file), with the To delete list.
 """
-import argparse, collections, hashlib, json, re, sys
+import argparse, collections, datetime as dt, hashlib, json, re, sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -29,7 +33,44 @@ def _stem(name):
     return s[:-2] if s.lower().endswith("_e") else s
 
 
-def plan(work, finished, icloud, library=None):
+GRACE_DAYS = 30
+FAILED = {"BLUR": "blurred", "UNDER": "too dark", "ACCIDENT": "an accidental shot", "EYES_CLOSED": "eyes closed"}
+
+
+def rubbish(work):
+    """{inbox name: why} of what the Cull page's Apply put in "8 To delete" (the page decides, see junk() in cull.html)."""
+    work, f = Path(work), Path(work) / "page_moves_cull.json"
+    log = json.loads(f.read_text(encoding="utf-8")) if f.exists() else {"moves": []}
+    if log.get("undone"):
+        return {}
+    went = {s.split("/", 1)[1] for s, d in log["moves"] if d.startswith(S_.DELETE + "/")}
+    out = {}
+    for it in json.loads((work / "index.json").read_text(encoding="utf-8"))["items"]:
+        if it["rel"] in went:
+            bad = next((FAILED[x] for x in it["flags"] if x in FAILED), None)
+            out[it["rel"]] = "exact copy of a kept photo" if "DUP_EXACT" in it["flags"] or not bad else bad + "; a better photo of the same scene was kept"
+    return out
+
+
+def copies(studio, backup, shoot):
+    """Is every photo of the shoot that matters also on the backup disk, with the same content, in whatever
+    folder? "8 To delete" is not checked: it does not need a copy."""
+    studio, backup, sha = Path(studio), Path(backup), lambda p: hashlib.sha256(p.read_bytes()).hexdigest()
+    if studio.resolve() == backup.resolve() or not backup.is_dir():
+        raise SystemExit("the backup must be another folder that exists, on another disk")
+    tops = (S_.KEEP, S_.EDITED, S_.ARCHIVE, S_.OLD_DISCARD)
+    files = lambda root: [p for t in tops for p in sorted((root / t / shoot).rglob("*")) if p.is_file()]
+    there = files(backup)
+    have, names = {sha(p) for p in there}, {p.name for p in there}
+    mine, missing, different = files(studio), [], []
+    for p in mine:
+        if sha(p) not in have:
+            (different if p.name in names else missing).append(p.relative_to(studio).as_posix())
+    return {"shoot": shoot, "checked": len(mine), "missing": missing, "different": different,
+            "ok": bool(mine) and not missing and not different}
+
+
+def plan(work, finished, icloud, library=None, copied=None, today=None):
     """work: the shoot's work folder (index.json, page_moves_cull.json, edit/edit_decisions.json);
     finished: names in 3 Finished/<shoot>; icloud: [{name, size, mtimeMs}] of the iCloud Photos folder."""
     work = Path(work)
@@ -55,28 +96,36 @@ def plan(work, finished, icloud, library=None):
     moves = json.loads((work / "page_moves_cull.json").read_text(encoding="utf-8")) if (work / "page_moves_cull.json").exists() else {"moves": []}
     dec = work / "edit" / "edit_decisions.json"
     edit_out = [r for r, c in json.loads(dec.read_text(encoding="utf-8")).get("choice", {}).items() if c == "discard"] if dec.exists() else []
-    discards = [s.split("/")[-1] for s, d in moves["moves"] if "Discarded" in d.split("/")[0]] + edit_out
+    discards = [s.split("/")[-1] for s, d in moves["moves"] if not d.startswith(S_.KEEP + "/")] + edit_out
 
-    send, delete = [], []
+    send, delete, archive = [], [], []
+    moved = dict(moves["moves"])
+    junk, names = rubbish(work), collections.Counter(Path(it["rel"]).stem.lower() for it in idx["items"])
+    junk_src = {r.split("/")[-1]: why for r, why in junk.items() if names[Path(r).stem.lower()] == 1}   # a shared name proves nothing
     for f in sorted(finished):
         if Path(f).suffix.lower() not in PHOTO_EXT:
             continue
         send.append(f)
         if Path(f).stem.lower().endswith("_e"):                     # its original, if iCloud has it, is now a duplicate
             for orig in same(_stem(f).lower()):
-                delete.append({"name": orig, "why": "original of %s" % f, "time": times.get(_stem(f).lower())})
+                archive.append({"name": orig, "why": "original of %s" % f, "time": times.get(_stem(f).lower())})
     for f in discards:
         for orig in same(Path(f).stem.lower()):
-            delete.append({"name": orig, "why": "discarded in the cull or the edit", "time": times.get(Path(f).stem.lower())})
-    seen, out = set(), []
-    for d in delete:
-        if d["name"] not in seen:
-            seen.add(d["name"])
-            out.append(d)
+            why = junk_src.get(f)
+            (delete if why else archive).append({"name": orig, "why": why or "discarded in the cull or the edit", "time": times.get(Path(f).stem.lower())})
+    first = lambda l, no=(): sorted({d["name"]: d for d in reversed(l) if d["name"] not in no}.values(), key=lambda d: d["time"] or "")
+    archive = first(archive)
+    delete = first(delete, {d["name"] for d in archive})               # in doubt, a photo is archived, never deleted
+    shoot, wait = work.parent.name, []
+    if not (copied and copied.get("ok") and copied.get("shoot") == shoot):
+        wait.append("two copies of the shoot's photos are not confirmed yet (icloud.py copies)")
+    age = (today or dt.date.today()) - dt.date.fromisoformat(moves["when"][:10]) if moves.get("when") else None
+    if age is None or age.days < GRACE_DAYS:
+        wait.append("the %d days of grace after the cull are not over" % GRACE_DAYS)
     return {"shoot": idx.get("title") or work.parent.name, "album": idx.get("title") or work.parent.name,
-            "send": send, "to_delete": sorted(out, key=lambda d: d["time"] or ""),
-            "note": "'send' = the finished photos of this shoot; 'to_delete' = library files now replaced or discarded. "
-                    "Originals that are not in the library listing were never there: nothing to delete for them."}
+            "send": send, "waiting_for": wait, "to_delete": [] if wait else delete, "to_archive": archive,
+            "to_delete_on_pc": [] if wait else [{"name": moved[S_.INBOX + "/" + r], "why": w} for r, w in sorted(junk.items())],
+            "note": "Lists for the owner, who does every removal. 'to_archive' files leave the library only once 'waiting_for' is empty."}
 
 
 def size_groups(icloud):
@@ -137,7 +186,7 @@ def albums_page(plan, thumbs, studio):
     plan["total"] = plan.get("total") or len({f for a in plan["albums"] for f in a["files"]})
     studio.mkdir(parents=True, exist_ok=True)
     out = studio / "4 iCloud albums.html"
-    out.write_text(S_.page("albums.html", plan, {"__THUMBS__": json.dumps(T)}), encoding="utf-8")
+    out.write_text(S_.page("albums.html", plan, {"__THUMBS__": json.dumps(T)}, assistant=S_.who(studio)), encoding="utf-8")
     summary = "%d albums · %d in To delete" % (len(plan["albums"]), len(plan["to_delete"]))
     lib_dir = studio / "9 Studio files" / "iCloud library"
     lib_dir.mkdir(parents=True, exist_ok=True)
@@ -153,7 +202,17 @@ def main():
     p.add_argument("--finished", required=True, help="json list of the names in 3 Finished/<shoot>")
     p.add_argument("--icloud", required=True, help="json listing of the library [{name,size,mtimeMs}]")
     p.add_argument("--library", help="json {items:[{name,time}]}: capture times of the library's photos, optional")
+    p.add_argument("--copies", help="json written by 'copies'; without it nothing is listed for deletion")
     p.add_argument("--out", required=True)
+    k = sub.add_parser("copies", help="check a shoot against the backup disk")
+    k.add_argument("studio")
+    k.add_argument("backup", help="the copy of the studio folder on the other disk")
+    k.add_argument("--shoot", required=True)
+    k.add_argument("--out", required=True)
+    m = sub.add_parser("archive", help="move a finished shoot's originals from Selected to Archive")
+    m.add_argument("studio")
+    m.add_argument("--shoot", required=True)
+    m.add_argument("--undo", action="store_true")
     d = sub.add_parser("dupes")
     d.add_argument("--icloud", required=True)
     d.add_argument("--staged", help="folder with staged copies of the size candidates (omit to list candidates)")
@@ -163,17 +222,27 @@ def main():
     g.add_argument("--thumbs", required=True, help="folder of thumbnails named <photo name>.jpg")
     g.add_argument("--studio", required=True)
     a = ap.parse_args()
+    if a.cmd == "archive":
+        print("moved %d files" % S_.archive(a.studio, a.shoot, a.undo))
+        return
     if a.cmd == "albums":
         out, s = albums_page(json.loads(Path(a.plan).read_text(encoding="utf-8")), a.thumbs, a.studio)
         S_.write_studio_home(a.studio)
         print("%s: %s" % (out.name, s))
         return
     rd = lambda f: json.loads(Path(f).read_text(encoding="utf-8"))
+    if a.cmd == "copies":
+        r = copies(a.studio, a.backup, a.shoot)
+        print("%s: %d checked, %d missing, %d different" % ("OK" if r["ok"] else "NOT SAFE YET", r["checked"], len(r["missing"]), len(r["different"])))
+        Path(a.out).write_text(json.dumps(r, indent=1), encoding="utf-8")
+        return
     lst = rd(a.icloud)
     lst = lst.get("entries", lst) if isinstance(lst, dict) else lst
     if a.cmd == "plan":
-        r = plan(a.work, rd(a.finished), lst, rd(a.library)["items"] if a.library else None)
-        print("plan %s: send %d, to delete %d" % (r["shoot"], len(r["send"]), len(r["to_delete"])))
+        r = plan(a.work, rd(a.finished), lst, rd(a.library)["items"] if a.library else None,
+                 rd(a.copies) if a.copies else None)
+        print("plan %s: send %d, to delete %d, to archive %d%s" % (r["shoot"], len(r["send"]), len(r["to_delete"]), len(r["to_archive"]),
+              "".join(" | waiting: " + w for w in r["waiting_for"])))
     else:
         r = dupes(lst, a.staged)
         print("dupes: %d groups" % len(r))

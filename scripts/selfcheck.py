@@ -9,6 +9,9 @@ Runs in a throwaway copy, never on the user's photos:
               golden.json exactly (a missing flag = a defect the scan would now miss; an extra
               flag = a new false alarm).
   1a. cache   a second scan of the same photos reuses every measurement and gives the identical index.
+  2. phone    with Muse chosen: Claude's OK does not count as Muse's; HEIC photos go through the cull and the
+              edit; a Live Photo clip travels with its photo; shut and open eyes are told apart in dark photos
+              and on small faces; the pages name Muse; finished photos carry no place when asked.
   1b. coach   every technical fault explained with a fix, with the right numbers.
   3. edit     (the cull's Apply simulated: keepers into 2 Selected/<shoot>) edit_assist.py run: every kept fixture
               previewed, only the crooked one straightened, only the grainy one denoised, corrections within
@@ -18,11 +21,12 @@ Runs in a throwaway copy, never on the user's photos:
   5. order    every darktable look applies at the photo's size and keeps its brightness, B&W is mono; look
               strength blends; the page's live sliders = the final maths.
   6. pages    in headless Chromium on a private test folder: the Cull page's Apply empties the inbox into
-              Selected and Discarded (count conserved, Undo restores); the Edit page saves choices and its Apply
+              Selected, Archive and To delete (count conserved, Undo restores); the Edit page saves choices and its Apply
               moves a discard with its finished copy; with sidecars on, Apply marks each discard rejected in a
               photo.jpg.xmp and Undo takes it back; "keep about N" shows beside the count; the home page lists the shoots; no page throws an error,
               at desktop and tablet width, in light and dark mode.
-  7. library  the send / to-delete plan and the exact-duplicates check.
+  7. library  the send / to-delete / to-archive plan: nothing to delete before two copies are confirmed and the
+              grace period is over, never the only photo of a scene; the exact-duplicates check.
   8. clean    nothing personal ships: no e-mail address, user folder or drive path in any file, no GPS in a
               fixture, a document is blurred in the Cull page, one version everywhere.
 
@@ -66,6 +70,9 @@ def main():
     sargs = ["--studio", studio, "--shoot", SHOOT]
     work = studio / "9 Studio files" / SHOOT / "work"
     fails = []
+
+    from concurrent.futures import ThreadPoolExecutor
+    phone = ThreadPoolExecutor(1).submit(step_phone, base, a.models)      # its own studio: runs beside the rest
 
     # 0. ask first: no OK in settings.json, no scan; `agree` records it
     import subprocess as _sp0
@@ -136,7 +143,7 @@ def main():
     keep_dir.mkdir(parents=True)
     for it in items:
         for r_ in [it["rel"]] + it.get("companions", []):
-            dst = (keep_dir if it["rel"] in kept else studio / "8 Discarded" / SHOOT) / r_.replace("/", "_")
+            dst = (keep_dir if it["rel"] in kept else studio / "7 Archive" / SHOOT) / r_.replace("/", "_")
             dst.parent.mkdir(parents=True, exist_ok=True)
             if (lib / r_).exists():
                 shutil.move(str(lib / r_), str(dst))
@@ -144,13 +151,21 @@ def main():
     got = {k.replace("/", "_"): v for k, v in got.items()}
 
     # 3-6. edit stage (stops at the first step that cannot run)
+    import pipeline
+    colour = bool(pipeline.dt_cli())                     # without darktable only Natural is offered, so only Natural is proved
     for name, step in (("3 edit ", step_edit), ("4 looks", step_looks), ("5 order", step_order), ("6 pages", step_pages)):
+        if not colour and name[0] in "45":
+            print("%s  SKIPPED: no darktable, offer only the Natural look" % name)
+            continue
         f = step(base, keep_dir, work, got, kept, sargs)
         fails += f
         print("%s  %s" % (name, "OK" if not f else "FAIL"))
         if f and name.startswith("3"):
             break
 
+    f = phone.result()
+    fails += f
+    print("2 phone  %s" % ("OK" if not f else "FAIL"))
     for name, step in (("7 library", step_icloud), ("8 clean ", lambda b: step_clean(b, work))):
         f = step(base)
         fails += f
@@ -163,7 +178,7 @@ def main():
         for f in fails:
             print("  -", f)
         sys.exit(1)
-    print("\nSELF-CHECK PASSED")
+    print("\nSELF-CHECK PASSED" + ("" if colour else " (Natural look only: darktable is missing)"))
 
 
 def _rd(p):
@@ -179,12 +194,13 @@ def step_icloud(base):
     (w / "edit").mkdir(parents=True)
     (w / "index.json").write_text(json.dumps({"title": "S", "items": [{"rel": r, "time": "2026-01-0%d" % i, "bytes": 10} for i, r in
                                   enumerate(["A.HEIC", "B.JPG", "C.JPG", "D.JPG", "E.JPG"], 1)]}))
-    (w / "page_moves_cull.json").write_text(json.dumps({"moves": [["1 Inbox/C.JPG", "8 Discarded/S/C.JPG"]]}))
+    (w / "page_moves_cull.json").write_text(json.dumps({"moves": [["1 Inbox/C.JPG", "7 Archive/S/C.JPG"]]}))
     (w / "edit" / "edit_decisions.json").write_text(json.dumps({"choice": {"D.JPG": "discard"}}))
     lst = [{"name": n, "size": 10, "type": "file"} for n in ("A.HEIC", "C.JPG", "X.jpg")] + [{"name": "E.HEIC", "size": 99, "type": "file"}]
     r, f = IC.plan(w, ["A_e.jpg", "B_e.jpg", "E_e.jpg"], lst), []    # E.HEIC: same number, other camera, other photo
-    if r["send"] != ["A_e.jpg", "B_e.jpg", "E_e.jpg"] or sorted(d["name"] for d in r["to_delete"]) != ["A.HEIC", "C.JPG"]:
-        f.append("icloud plan: send %s, to delete %s" % (r["send"], [d["name"] for d in r["to_delete"]]))
+    if r["send"] != ["A_e.jpg", "B_e.jpg", "E_e.jpg"] or sorted(d["name"] for d in r["to_archive"]) != ["A.HEIC", "C.JPG"] or r["to_delete"]:
+        f.append("icloud plan: %s" % r)
+    f += _rubbish_checks(base / "ic")
     st = base / "ic" / "staged"
     st.mkdir()
     for n, b_ in (("P.jpg", b"same"), ("P(1).jpg", b"same"), ("Q.jpg", b"diff")):
@@ -196,6 +212,130 @@ def step_icloud(base):
                                    "to_delete": [{"name": "P(1).jpg", "why": "copy", "group": "Duplicates"}]}, st, base / "ic" / "studio")
     if "1 albums" not in summary or "__DATA__" in out.read_text(encoding="utf-8"):
         f.append("library: the albums mirror page was not built (%s)" % summary)
+    return f
+
+
+def _rubbish_checks(base):
+    """What is listed for deletion, and when; the backup check; originals to Archive and back."""
+    import datetime as dt
+    import icloud as IC, studio as S_
+    f, sh = [], "2026-01-01 R"
+    st, bk = base / "pc", base / "disk"
+    w = st / "9 Studio files" / sh / "work"
+    w.mkdir(parents=True)
+    to = {"keep.jpg": "2 Selected", "blur.jpg": "8 To delete", "copy.jpg": "8 To delete", "only.jpg": "7 Archive", "a/twin.jpg": "8 To delete",
+          "b/twin.jpg": "7 Archive"}
+    fl = {"blur.jpg": ["BLUR"], "copy.jpg": ["DUP_EXACT"], "only.jpg": ["BLUR"], "a/twin.jpg": ["UNDER"]}
+    items = [{"i": i, "rel": r, "flags": fl.get(r, []), "bytes": 100 + i, "time": "2026-01-01T10:00:%02d" % i} for i, r in enumerate(to)]
+    (w / "index.json").write_text(json.dumps({"title": sh, "items": items}))
+    mv = {r: "%s/%s/%s" % (d, sh, S_.flat(r)) for r, d in to.items()}
+    (w / "page_moves_cull.json").write_text(json.dumps({"when": "2026-01-02T10:00:00Z", "moves": [["1 Inbox/" + r, d] for r, d in mv.items()]}))
+    for d in mv.values():
+        for root in [st] + [bk] * (not d.startswith("8")):   # what is to be deleted needs no second copy
+            (root / d).parent.mkdir(parents=True, exist_ok=True)
+            (root / d).write_bytes(d.encode())
+    lib = [{"name": Path(it["rel"]).name, "size": it["bytes"]} for it in items]
+    go = lambda c, day: IC.plan(w, [], lib, None, c, dt.date(2026, *day))
+    names = lambda r, k: sorted(d["name"] for d in r[k])
+    c = IC.copies(st, bk, sh)
+    late, early, blind = go(c, (3, 1)), go(c, (1, 20)), go(None, (3, 1))
+    if not c["ok"] or names(late, "to_delete") != ["blur.jpg", "copy.jpg"] or "only.jpg" not in names(late, "to_archive") \
+            or names(late, "to_delete_on_pc") != sorted(mv[r] for r in ("a/twin.jpg", "blur.jpg", "copy.jpg")):
+        f.append("rubbish: wrong list %s %s" % (c, late))
+    if any(r["to_delete"] or r["to_delete_on_pc"] or not r["waiting_for"] for r in (early, blind)):
+        f.append("rubbish: listed before the grace period or without a second copy")
+    try:                                                 # originals leave Selected only when finished, and can come back
+        S_.archive(st, sh)
+        f.append("archive: moved originals that have no finished copy")
+    except SystemExit:
+        pass
+    for root in (st, bk):
+        (root / "3 Finished" / sh).mkdir(parents=True)
+        (root / "3 Finished" / sh / "keep_e.jpg").write_bytes(b"done")
+    S_.archive(st, sh)
+    moved = (st / "7 Archive" / sh / "keep.jpg").exists() and not (st / mv["keep.jpg"]).exists()
+    if not moved or not IC.copies(st, bk, sh)["ok"]:     # the backup still has it in Selected: same content, still safe
+        f.append("archive: the original did not move to Archive, or its backup copy was lost sight of")
+    S_.archive(st, sh, undo=True)
+    if not (st / mv["keep.jpg"]).exists():
+        f.append("archive: undo did not bring the original back")
+    (bk / mv["only.jpg"]).write_bytes(b"?" * len(mv["only.jpg"]))      # same size, other content
+    (bk / mv["keep.jpg"]).unlink()
+    c = IC.copies(st, bk, sh)
+    if c["ok"] or c["missing"] != [mv["keep.jpg"]] or c["different"] != [mv["only.jpg"]] or go(c, (3, 1))["to_delete"]:
+        f.append("rubbish: a missing or damaged backup copy went unnoticed %s" % c)
+    return f
+
+
+def step_phone(base, models):
+    """A small studio worked by Muse, with iPhone-style files made here from the test pictures."""
+    import numpy as np
+    import pillow_heif
+    from PIL import Image
+    import pipeline as PL, studio as S_
+    pillow_heif.register_heif_opener()
+    f, st, sh = [], base / "phone", "2026-01-01 Phone"
+    shutil.rmtree(st, ignore_errors=True)
+    box = st / "1 Inbox"
+    box.mkdir(parents=True)
+    for n, (name, src) in enumerate((("open", "IMG_0100.jpg"), ("shut", "IMG_0101.jpg"))):
+        im = Image.open(FIX / "09" / src).convert("RGB")
+        ex = Image.Exif()
+        ex[306], ex[271] = "2026:01:01 10:0%d:00" % n, "Apple"
+        ex.get_ifd(0x8769)[36867] = ex[306]
+        ex.get_ifd(0x8825).update({1: "N", 2: (45.0, 0.0, 0.0), 3: "E", 4: (10.0, 0.0, 0.0)})
+        im.save(box / (name + ".HEIC"), quality=92, exif=ex.tobytes())
+        dark = Image.fromarray((153 * (np.asarray(im) / 255.0) ** 2.2).astype(np.uint8))
+        small = Image.new("RGB", im.size, (120, 125, 120))
+        small.paste(im.resize((im.width * 3 // 10,) * 2), (80, 160))
+        dark.save(box / (name + "_dark.jpg"), quality=92, exif=ex.tobytes())
+        small.save(box / (name + "_small.jpg"), quality=92, exif=ex.tobytes())
+    (box / "open.MOV").write_bytes(b"clip")
+    (box / "holiday.mov").write_bytes(b"video")
+    S_.agree(st, "2026-01-01")                           # the yes given to Claude...
+    scan = [PY, HERE / "cull_assist.py", "scan", box, "--studio", st, "--shoot", sh, "--models", models, *PLACE]
+    r = subprocess.run([*map(str, scan), "--assistant", "Muse"], capture_output=True, text=True)
+    if r.returncode != 4 or "Muse's workspace" not in r.stdout:
+        return ["phone: ...is not a yes to Muse: the scan should stop and ask"]
+    run(HERE / "cull_assist.py", "agree", "--studio", st, "--assistant", "Muse")
+    if run(*scan[1:]).returncode:
+        return ["phone: the scan failed"]
+    w = st / "9 Studio files" / sh / "work"
+    items = {it["rel"]: it for it in _rd(w / "index.json")["items"]}
+    wrong = [r_ for r_, it in items.items() if ("EYES_CLOSED" in it["flags"]) != r_.startswith("shut")]
+    if len(items) != 6 or wrong:
+        f.append("phone: %d photos, eyes judged wrong on %s" % (len(items), wrong))
+    if items["open.HEIC"]["companions"] != ["open.MOV"]:
+        f.append("phone: the Live Photo clip does not travel with its photo")
+    page = (st / "9 Studio files" / sh / "1 Cull.html").read_text(encoding="utf-8")
+    priv = (st / "Where your photos go.html").read_text(encoding="utf-8")
+    if "Claude" in page + priv or "Tell Muse" not in page or "Meta’s privacy policy" not in priv:
+        f.append("phone: the pages should name Muse, and only Muse")
+    mv = [["1 Inbox/" + p, "%s/%s/%s" % ("2 Selected" if it["rel"].endswith("HEIC") else "7 Archive", sh, p)]
+          for it in items.values() for p in [it["rel"]] + it["companions"]]
+    (w / "page_moves_cull.json").write_text(json.dumps({"when": "2026-01-01T10:00:00Z", "moves": mv}))
+    run(HERE / "cull_assist.py", "apply", w / "page_moves_cull.json", "--studio", st)
+    sel = st / "2 Selected" / sh
+    if sorted(p.name for p in sel.glob("*")) != ["open.HEIC", "open.MOV", "shut.HEIC"] or [p.name for p in box.glob("*")] != ["holiday.mov"]:
+        return f + ["phone: Apply was not repeated correctly"]
+    try:
+        S_.apply_moves(st, {"moves": [["1 Inbox/holiday.mov", "../holiday.mov"]]})
+        f.append("phone: a move out of the studio folder was accepted")
+    except SystemExit:
+        pass
+    S_._set(st, gps_in_finished=False)
+    eo = w / "edit"
+    if run(HERE / "edit_assist.py", "run", sel, "--index", w / "index.json", "--studio", st, "--shoot", sh, "--no-looks").returncode:
+        return f + ["phone: the edit failed on HEIC"]
+    (eo / "edit_decisions.json").write_text(json.dumps({"look": "natural", "choice": {"shut.HEIC": "original"}}))
+    run(HERE / "edit_assist.py", "finalize", sel, "--out", eo, "--decisions", eo / "edit_decisions.json")
+    if not PL.load(sel / "open.HEIC")[1].get_ifd(0x8825):
+        f.append("phone: the test photo lost its place before the test")
+    for n in ("open_e.jpg", "shut.jpg"):
+        p = eo / "final" / n
+        ex = Image.open(p).getexif() if p.exists() else {}
+        if not ex or ex.get_ifd(0x8825) or 0x8825 in ex or ex.get(306, "")[:10] != "2026:01:01":
+            f.append("phone: %s should exist, keep its date and carry no place" % n)
     return f
 
 
@@ -267,7 +407,7 @@ def step_looks(base, lib, work, got, kept, sargs):
         p = eout / "edit_looks" / ("%s.js" % k)
         if not p.exists() or p.read_text(encoding="utf-8").count('"L": "data:image') != len(kept):
             f.append("looks: %s previews missing" % k)
-    # Claude's per-photo touch: written into the built edit, the page starts from it, the user's own choice wins
+    # the assistant's per-photo touch: written into the built edit, the page starts from it, the user's own choice wins
     t_rel = sorted(kept)[0]
     (base / "touch.json").write_text(json.dumps({t_rel: {"bright": 25, "warmth": -10, "amt": 60, "look": "classic_chrome",
                                                          "why": "a touch brighter"}}), encoding="utf-8")
@@ -275,7 +415,7 @@ def step_looks(base, lib, work, got, kept, sargs):
     s0 = _rd(eout / "edit_index.json")["start"].get(t_rel, {})
     note = next((x["notes"] for x in _rd(eout / "edit_index.json")["items"] if x["rel"] == t_rel), [])
     if r.returncode or s0.get("look") != "classic_chrome" or s0.get("colour", {}).get("bright") != 25 \
-            or s0.get("colour", {}).get("amt") != 60 or "Claude: a touch brighter" not in note \
+            or s0.get("colour", {}).get("amt") != 60 or "AI: a touch brighter" not in note \
             or '"bright": 25' not in (eout / "edit_review.html").read_text(encoding="utf-8"):
         f.append("looks: touch not written into the page (%s)" % s0)
     tilt =next((x["rel"] for x in ei["items"] if x.get("straightened")), None)
@@ -391,7 +531,7 @@ PAGES_JS = r"""
 const { chromium } = require('playwright');
 (async () => {const b = await chromium.launch(process.env.PW_CHROMIUM ? {executablePath: process.env.PW_CHROMIUM} : {});
  const out = {}; const p = await b.newPage(); const errs = []; p.on('pageerror', e => errs.push(e.message));
- const SP = {shoot: 'S', work: '9 Studio files/S/work', src: '1 Inbox', keep: '2 Selected/S', discard: '8 Discarded/S', edited: '3 Finished/S', flat: true};
+ const SP = {shoot: 'S', work: '9 Studio files/S/work', src: '1 Inbox', keep: '2 Selected/S', discard: '7 Archive/S', rubbish: '8 To delete/S', edited: '3 Finished/S', flat: true};
  const prep = async (files, mark) => p.evaluate(async ([files, mark]) => { const root = await navigator.storage.getDirectory();
    for await (const [k] of root.entries()) await root.removeEntry(k, {recursive: true});
    await root.getDirectoryHandle(mark, {create: true});
@@ -405,12 +545,19 @@ const { chromium } = require('playwright');
  const files = await p.evaluate(() => D.items.flatMap(it => [it.rel, ...(it.companions || [])]));
  out.records = await p.evaluate(() => { const it0 = D.items[0], keep0 = it0.rec; it0.rec = 'record'; const x = recInit().x, rs = D.items.filter(it => it.rec === 'record'); it0.rec = keep0;
    return {n: rs.length, all_out: rs.every(it => x[it.rel])} });
- // cull: Apply empties the inbox into Keep/<shoot> and Discarded/<shoot>, Undo puts everything back
+ // what may really go: [name, flags, the assistant's word, scene, kept by the user]
+ out.junk = await p.evaluate(() => { const was = D.items, x0 = S.x, o = {}; S.x = {};
+   D.items = [['best', [], 'keep', 0, 1], ['blur', ['BLUR'], 'discard', 0], ['dark', ['UNDER'], 'discard', 0], ['good', [], 'discard', 0], ['mine', ['BLUR'], 'keep', 0],
+     ['only', ['BLUR'], 'discard', 1], ['copy', ['DUP_EXACT'], 'discard', 0, 0, 0], ['lost', ['DUP_EXACT'], 'discard', 1, 0, 5], ['card', ['BLUR', 'DOCUMENT'], 'discard', 0]]
+     .map(([rel, flags, rec, stack, keep, dup_of], i) => { if (!keep) S.x[rel] = 1; return {i, rel, flags, rec, stack, dup_of} });
+   const r = D.items.filter(it => out(it) && junk(it)).map(it => it.rel), to = movePairs().map(m => m[1]).filter(t => t.startsWith(P.rubbish)).length;
+   D.items = was; S.x = x0; return {r, to} });
+ // cull: Apply empties the inbox into Selected/<shoot>, Archive/<shoot> and To delete/<shoot>, Undo puts everything back
  await prep(files.map(f => '1 Inbox/' + f), '9 Studio files');
  await p.evaluate(sp => { Object.assign(P, sp); S.x = {}; S.x[D.items[0].rel] = 1; save() }, SP); await wait();
  out.studio = await p.evaluate(async () => { const saved = JSON.parse(await fsRead(P.work + '/decisions.json')).discard;
    const log = await fsApply(movePairs(), 'cull', P.work); return {saved, moved: log.moved, conserved: log.conserved, n: movePairs().length} });
- Object.assign(out.studio, {inbox: await cnt('1 Inbox'), keep: await cnt('2 Selected/S'), disc: await cnt('8 Discarded/S'), files: files.length});
+ Object.assign(out.studio, {inbox: await cnt('1 Inbox'), keep: await cnt('2 Selected/S'), disc: await cnt('7 Archive/S') + await cnt('8 To delete/S'), files: files.length});
  out.studio.back = await p.evaluate(() => fsUndo('cull', P.work)); out.studio.inbox_after_undo = await cnt('1 Inbox');
  // sidecars on + "keep about 5": the Apply button marks each discard rejected next to it, Undo takes the marks back
  await p.goto(process.argv[2] + '/cull_sc.html'); await p.waitForTimeout(800);
@@ -422,13 +569,13 @@ const { chromium } = require('playwright');
    const log = JSON.parse(await fsRead(P.work + '/page_moves_cull.json')); return {xmp: x, n: (log.sidecars || []).length, guide: document.getElementById('guide').textContent} }, out.sc.d0));
  out.sc.back = await p.evaluate(() => fsUndo('cull', P.work));
  out.sc.after = await p.evaluate(async d0 => fsExists(d0 + '.xmp'), out.sc.d0); out.sc.inbox = await cnt('1 Inbox');
- // edit: choices saved as you click; a discard moves the photo and its finished copy to Discarded/<shoot>
+ // edit: choices saved as you click; a discard moves the photo and its finished copy to Archive/<shoot>
  await p.goto(process.argv[2] + '/edit/edit_review.html'); await p.waitForTimeout(800);
  await prep(await p.evaluate(() => items.flatMap(r => ['2 Selected/S/' + r.rel, '3 Finished/S/' + outPath(r.rel)])), '9 Studio files');
  await p.evaluate(sp => { Object.assign(P, sp, {src: sp.keep}); C[items[0].rel] = 'discard'; save() }, SP); await wait();
  out.sedit = await p.evaluate(async () => { const saved = JSON.parse(await fsRead(P.work + '/edit/edit_decisions.json')).choice;
    const log = await fsApply(movePairs(), 'edit', P.work); return {saved, moved: log.moved, conserved: log.conserved} });
- out.sedit.disc = await cnt('8 Discarded/S');
+ out.sedit.disc = await cnt('7 Archive/S');
  out.tiles = await p.evaluate(async () => { open(items[1]); await new Promise(r => setTimeout(r, 1500));
    return {looks: LOOKS.length, shown: document.querySelectorAll('.tiles img').length} });
  out.more = await p.evaluate(() => { open(items[1]); return {main: document.querySelectorAll('.side .sl, #side .sl').length,
@@ -484,7 +631,8 @@ def step_pages(base, lib, work, got, kept, sargs):
         return ["pages: recommend --keep-about failed: %s" % rr.stderr[-300:]]
     _sh.copy2(sw / "cull.html", root / "cull_sc.html")
     _sh.copy2(work / "edit" / "edit_review.html", root / "edit" / "edit_review.html")
-    _sh.copytree(work / "edit" / "edit_looks", root / "edit" / "edit_looks")
+    if (work / "edit" / "edit_looks").exists():          # absent without darktable
+        _sh.copytree(work / "edit" / "edit_looks", root / "edit" / "edit_looks")
     import icloud as IC, studio as S_
     _sh.copy2(S_.write_studio_home(base / "studio_home"), root / "studio.html")
     _sh.copy2(base / "studio_home" / "Where your photos go.html", root / "privacy.html")
@@ -518,8 +666,8 @@ def step_pages(base, lib, work, got, kept, sargs):
     f = []
     st, se, h, mo, cr = o["studio"], o["sedit"], o["home"], o["more"], o["crop"]
     if not o["records"]["n"] or not o["records"]["all_out"]:
-        f.append("pages: documents should start marked for Discarded %s" % o["records"])
-    if o["tiles"]["shown"] != o["tiles"]["looks"]:
+        f.append("pages: documents should start marked as not kept %s" % o["records"])
+    if o["tiles"]["shown"] != (o["tiles"]["looks"] if o["tiles"]["looks"] > 1 else 0):      # one look: nothing to choose
         f.append("pages: every look tile should show the photo in that look %s" % o["tiles"])
     f += ["pages: " + x for x in o["fit"]]
     try:
@@ -531,14 +679,16 @@ def step_pages(base, lib, work, got, kept, sargs):
         f.append("pages: crop test failed (%s) %s" % (e_, cr))
     if (len(st["saved"]) != 1 or not st["conserved"] or st["moved"] != st["files"] or st["inbox"] != 0 or st["disc"] < 1
             or st["keep"] + st["disc"] != st["files"] or st["back"] != st["moved"] or st["inbox_after_undo"] != st["files"]):
-        f.append("pages: the Cull page's Apply should empty the inbox into Selected and Discarded, undoably %s" % st)
+        f.append("pages: the Cull page's Apply should empty the inbox into Selected, Archive and To delete, undoably %s" % st)
+    if o["junk"] != {"r": ["blur", "dark", "copy"], "to": 3}:
+        f.append("pages: To delete should get only failed shots with a better photo kept and copies of kept photos %s" % o["junk"])
     sc = o["sc"]
     if ("you asked for about 5" not in sc["sub"] or 'xmp:Rating="-1"' not in sc["xmp"] or 'PickLabel="1"' not in sc["xmp"]
             or sc["n"] != 2 or "rejected" not in sc["guide"] or sc["after"] or sc["inbox"] != st["files"]):
         f.append("pages: with sidecars on, Apply should mark the 2 discards rejected and Undo take the marks back; "
                  "'keep about 5' should show beside the count %s" % {k: (v[:80] if isinstance(v, str) else v) for k, v in sc.items()})
     if len(se["saved"]) != 1 or not se["conserved"] or se["moved"] != 2 or se["disc"] != 2:
-        f.append("pages: an Edit discard should be saved and move the photo + finished copy to Discarded %s" % se)
+        f.append("pages: an Edit discard should be saved and move the photo + finished copy to Archive %s" % se)
     if mo["more"] != 5 or mo["main"] - mo["more"] not in (4, 5):
         f.append("pages: the Edit panel should show Brightness, Highlights, Shadows, Warmth (+ Strength) and 5 under More %s" % mo)
     if [r["s"] for r in h["rows"]] != ["2026-01-01 A"] or h["rows"][0].get("e") != 1 or "2 new photos" not in h["inbox"]:

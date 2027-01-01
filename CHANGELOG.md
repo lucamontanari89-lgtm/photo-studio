@@ -1,5 +1,19 @@
 # Changes
 
+- **0.21.0** Claude or Muse, and folders in layers.
+  **Folders:** `7 Archive` (every good original, for the backup disk) and `8 To delete` (exact copies, and dark, blurred,
+  accidental or eyes-closed shots with a better photo of the same scene kept) replace `8 Discarded`. Apply sorts
+  them and Undo puts them back. `icloud.py archive` moves a finished shoot's originals from Selected to Archive.
+  Shoots made before keep their `8 Discarded`.
+  **Added:** the assistant is a choice (`--assistant Muse`; the pages use its name, and each assistant needs its
+  own OK before it gets photos); `references/muse.md`, the text to give Muse; `cull_assist.py apply` repeats a
+  page's Apply in the assistant's copy; `icloud.py copies` checks a shoot against the backup disk; finished
+  photos without their place (`"gps_in_finished": false`); a line when a shoot has a gap of more than a week.
+  **Changed:** `icloud.py plan` lists for deletion only what Apply put in `8 To delete`, after 30 days and with two copies confirmed. Everything else it used to list, originals
+  included, is now "to archive". A Live Photo's clip travels with its photo. Model files are used only if they are
+  exactly the expected ones. **Removed:** the second list of model addresses in `setup.sh`.
+  **Tested:** HEIC through the whole flow; shut and open eyes in dark photos and on small faces. Without darktable the
+  self-check now passes for the Natural look alone instead of crashing.
 - **0.20.2** **Fixed:** with the newer face model, shut eyes are marked closed again, not half closed, and an
   out-of-focus face is no longer marked half closed. Both face models now give the same result on the test pictures.
 - **0.20.1** **Fixed:** setup works again: it asked for a MediaPipe version that is no longer published (0.10.14, now 0.10.15).

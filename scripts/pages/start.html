@@ -31,22 +31,23 @@ h2{font-size:13px;font-weight:600;color:var(--muted);text-transform:uppercase;le
 <div class="row dir" id="dir"></div>
 
 <h2>Good to know</h2>
-<div class="row"><p><i>Nothing is ever deleted.</i>Discarded photos move to <b class="DS"></b>, and every Apply can be undone from the page.</p>
+<div class="row"><p><i>Nothing is ever deleted.</i>What you don’t keep moves to <b class="DS"></b>; exact copies and failed shots go to <b class="TD"></b>, which only you empty. And every Apply can be undone from the page.</p>
 <p><i>The blue line at the top of each page</i>always says what to do next.</p>
 <p><i>Your own rules.</i>Claude picks by the rules in <b>taste.md</b>, in <b class="WK"></b>. When you disagree with its picks, tell Claude and the rules get better.</p></div>
 
 <div class="foot"><a href="Where%20your%20photos%20go.html">Where your photos go</a> · photo-studio <span id="ver"></span></div>
 </main><script>
-const H=__DATA__,[IN,KP,DS,ED,WK]=H.names;
+const H=__DATA__,[IN,KP,DS,ED,WK,TD]=H.names;
 document.getElementById('ver').textContent=H.version;
-document.querySelectorAll('.IN').forEach(e=>e.textContent=IN);document.querySelectorAll('.DS').forEach(e=>e.textContent=DS);document.querySelectorAll('.WK').forEach(e=>e.textContent=WK);
+document.querySelectorAll('.IN').forEach(e=>e.textContent=IN);document.querySelectorAll('.DS').forEach(e=>e.textContent=DS);document.querySelectorAll('.TD').forEach(e=>e.textContent=TD);document.querySelectorAll('.WK').forEach(e=>e.textContent=WK);
 const say=t=>'<span class="say">'+t+'</span>';
 const steps=[
  ['Add photos','Put the photos of one shoot into <b>'+IN+'</b>. Tell Claude '+say('new photos')+' and a name, like “new photos Sunday at the lake”.','Looks at every photo and prepares the Cull page. This takes a few minutes.'],
  ['Cull','Open Photo Studio.html and press <b>Continue</b>. <b>&#10003;</b> stays, <b>&#10005;</b> goes to '+DS+'; Claude has already marked its picks. Click a mark to change it, a photo to see it large and why. “+3 similar” opens other shots of the same moment. Press <b>Apply</b>, then tell Claude '+say('done')+'.','Builds the Edit page from the photos you kept, now in <b>'+KP+'</b>.'],
  ['Edit','Choose a <b>Look</b> for the whole shoot. Click a photo to adjust it, crop it or discard it. Press <b>Apply</b>, then tell Claude '+say('done')+'.','Makes the finished photos in <b>'+ED+'</b>: full size, named <b>name_e.jpg</b>, with their capture date.']]
  .concat(H.albums?[['Albums','Tell Claude '+say('albums')+'. Then open <b>iCloud albums</b> on the home page and empty the album <b>To delete</b> on your phone.','Sends the finished photos to your online library, makes the shoot’s album and fills <b>To delete</b>.']]:[]);
+if(H.attach){steps[0][1]+=' Attach the same photos to the chat.';steps[0][2]+=' Unzip what it sends back into your Photo Studio folder.'}
 document.getElementById('steps').innerHTML=steps.map(([t,y,c],i)=>'<div class="row"><b><span class="n">'+(i+1)+'</span>'+t+'</b><p><i>You</i>'+y+'</p><p><i>Claude</i>'+c+'</p></div>').join('');
-document.getElementById('dir').innerHTML=[[IN,'New photos go here.'],[KP,'The photos you kept, untouched.'],[ED,'The finished photos.'],[DS,'What you did not keep. Nothing here is ever deleted.'],[WK,'The pages, your choices, and your rules.']]
+document.getElementById('dir').innerHTML=[[IN,'New photos go here.'],[KP,'The photos you kept, untouched.'],[ED,'The finished photos.'],[DS,'Every other good original, for your backup disk.'],[TD,'Exact copies and failed shots with a better photo kept. Empty it yourself when you are sure.'],[WK,'The pages, your choices, and your rules.']]
  .map(([d,t])=>'<b>'+d+'</b><span>'+t+'</span>').join('');
 </script></body></html>

@@ -14,7 +14,7 @@ looking makes the call.
                rule 3       the sun's height from time and place, golden and blue hour, harsh light
                rule 4       chapters, scenes (same subject, any framing), bursts, duplicates, edited copies
              writes index.json, report.csv, summary.txt, contact sheets and the Cull page.
-  recommend  merge recommendations (Claude's rec.json, or the scan's own picks) into the page.
+  recommend  merge recommendations (the assistant's rec.json, or the scan's own picks) into the page.
 
 JPEG only: a RAW file travels with the JPEG of the same name and is never opened.
 Model files are downloaded once into <work>/models (or --models).
@@ -42,6 +42,7 @@ except ImportError:
 RAW_EXT = {".cr2", ".cr3", ".nef", ".arw", ".dng", ".raf", ".orf", ".rw2"}
 IMG_EXT = {".jpg", ".jpeg", ".heic", ".heif", ".png", ".tif", ".tiff"}
 SIDE_EXT = {".xmp", ".aae"}
+CLIP_EXT = {".mov", ".mp4"}        # a Live Photo's clip has its photo's name and travels with it; other videos stay put
 MEDIA_EXT = RAW_EXT | IMG_EXT
 
 # Starting thresholds, calibrated on test images only. Re-calibrate on the pilot folder.
@@ -60,6 +61,13 @@ URLS = {
     "yunet_n_640_640.onnx": "https://raw.githubusercontent.com/ShiqiYu/libfacedetection.train/master/onnx/yunet_n_640_640.onnx",
     "mobilenetv2-12.onnx": "https://media.githubusercontent.com/media/onnx/models/main/validated/vision/classification/mobilenet/model/mobilenetv2-12.onnx",
     "synset.txt": "https://raw.githubusercontent.com/onnx/models/main/validated/vision/classification/synset.txt",
+}
+
+SHA256 = {
+    "face_landmarker.task": "64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff",
+    "mobilenetv2-12.onnx": "c0c3f76d93fa3fd6580652a45618618a220fced18babf65774ed169de0432ad5",
+    "synset.txt": "acf75ef0abe89694b19056e0796401068b459c457baa30335f240c7692857355",
+    "yunet_n_640_640.onnx": "25a606a145a5b6d7271ae138fbd00eba91dad8b83222ae3f2c7ecd0f4a7b0e31",
 }
 
 FLAGS = {  # code: (group, severity 2=strong 1=check 0=info, meaning)
@@ -104,11 +112,26 @@ FOOD_IDX = set(range(923, 970)) | {967, 968, 504, 809}   # food block, espresso,
 
 # ---------------------------------------------------------------- small helpers
 def fetch(models, name):
+    """The model file, downloaded once. Used only if it is exactly the file the self-check was calibrated on."""
     dest = models / name
-    if not dest.exists() or dest.stat().st_size < 5000:
+    good = lambda p: p.exists() and hashlib.sha256(p.read_bytes()).hexdigest() == SHA256[name]
+    if not good(dest):
         models.mkdir(parents=True, exist_ok=True)
-        urllib.request.urlretrieve(URLS[name], dest)
+        part = dest.with_suffix(".part")
+        urllib.request.urlretrieve(URLS[name], part)
+        if not good(part):
+            part.unlink()
+            raise ValueError("%s is not the expected file (download cut short or changed)" % name)
+        part.replace(dest)
     return dest
+
+
+def cmd_models(a):
+    for name in URLS:
+        try:
+            fetch(Path(a.models), name)
+        except Exception as e:
+            print("warning: %s: %s. The scan still runs, with less to go on" % (name, e), file=sys.stderr)
 
 
 def clip01(x):
@@ -231,7 +254,7 @@ def km(a, b):
 
 
 def list_items(root, recursive):
-    """One item per shot: the JPEG (or HEIC) is the photo; its RAW and sidecars travel with it."""
+    """One item per shot: the JPEG (or HEIC) is the photo; its RAW, sidecars and Live Photo clip travel with it."""
     files = root.rglob("*") if recursive else root.glob("*")
     shots = {}
     for f in files:
@@ -240,7 +263,7 @@ def list_items(root, recursive):
         rel = f.relative_to(root)
         if any(part.startswith(("_", ".")) for part in rel.parts[:-1]):
             continue                      # working folders are not photos
-        if f.suffix.lower() in MEDIA_EXT | SIDE_EXT:
+        if f.suffix.lower() in MEDIA_EXT | SIDE_EXT | CLIP_EXT:
             stem = f.stem.lower()
             if f.suffix.lower() in SIDE_EXT and Path(stem).suffix in MEDIA_EXT:
                 stem = Path(stem).stem            # darktable's photo.jpg.xmp belongs to photo.jpg, like photo.xmp
@@ -1029,8 +1052,9 @@ def write_page(work, meta, thumbs, faces_img, pages):
             big[it["i"]] = _uri(im, VIEW_PX, 74)
         if it["i"] in faces_img and not priv:
             tf[it["i"]] = _uri(faces_img[it["i"]], 200, 78)
-    data = dict(meta, sidecars=bool(S_.settings(Path(work).resolve().parents[2]).get("sidecars")))   # settings.json of this studio
-    html = S_.page("cull.html", data, {"__THUMBS__": json.dumps(th), "__BIG__": json.dumps(big), "__FACES__": json.dumps(tf)})
+    data = dict(meta, paths=S_.paths(meta["paths"]["shoot"]), sidecars=bool(S_.settings(Path(work).resolve().parents[2]).get("sidecars")))   # settings.json of this studio
+    html = S_.page("cull.html", data, {"__THUMBS__": json.dumps(th), "__BIG__": json.dumps(big), "__FACES__": json.dumps(tf)},
+                   assistant=S_.who(Path(work).resolve().parents[2]))
     (work / "cull.html").write_text(html, encoding="utf-8")
     if not pages:
         return
@@ -1088,10 +1112,8 @@ def save_cache(work, a, photos):
 
 
 def cmd_scan(a):
-    if not a.sample and not S_.agreed(a.studio):
-        print("STOP: the owner has not agreed yet that their photos are copied into Claude's workspace.\n"
-              "Ask first, in one sentence; on yes run: cull_assist.py agree --studio <studio>  (the sample needs no OK: --sample)")
-        sys.exit(4)
+    S_.use(a.studio, a.assistant)
+    S_.ask_first(a.studio, a.sample)
     studio_args(a)
     root = Path(a.folder).resolve()
     work = Path(a.out).resolve()
@@ -1198,6 +1220,8 @@ def cmd_scan(a):
             "faces_backend": faces.kind, "scene_model": scene.ok, "thresholds": T, "gap_min": a.gap_min, "sim": a.sim,
             "flag_defs": FLAGS, "tag_defs": TAGS, "chapters": chapters, "items": items, "paths": S_.paths(a.shoot)}
     meta["title"] = a.shoot
+    if a.sample:
+        meta["sample"] = True
     meta["lesson"] = coach.lesson(items)                # one thing to do differently next time
     (work / "index.json").write_text(json.dumps(meta, indent=1), encoding="utf-8")
     cols = ["i", "rel", "time", "time_src", "chapter", "stack", "stack_size", "burst", "stars", "pick", "q", "flags", "tags",
@@ -1272,7 +1296,7 @@ def cmd_recommend(a):
     work = Path(a.work).resolve()
     meta = json.loads((work / "index.json").read_text(encoding="utf-8"))
     rec = json.loads(Path(a.rec).read_text(encoding="utf-8")) if a.rec else auto_recommendations(meta["items"])
-    meta["rec_source"] = "claude" if a.rec else "auto"
+    meta["rec_source"] = "assistant" if a.rec else "auto"
     a.pages = a.pages or str(work.parent)                # pages sit next to work/
     for it in meta["items"]:
         r = rec.get(it["rel"])
@@ -1303,6 +1327,10 @@ def cmd_recommend(a):
     for it in meta["items"]:
         c[it.get("rec", "-")] = c.get(it.get("rec", "-"), 0) + 1
     print("recommendations merged:", c)
+    days = sorted({it["time"][:10] for it in meta["items"] if it.get("rec") == "keep" and it.get("time_src") != "mtime"})
+    for x, y in zip(days, days[1:]):                      # a hole in the story worth telling the user about
+        if (dt.date.fromisoformat(y) - dt.date.fromisoformat(x)).days > 7:
+            print("no photo kept between %s and %s" % (x, y))
 
 
 def main():
@@ -1320,13 +1348,22 @@ def main():
     s.add_argument("--models", help="folder for model files (default <work>/models)")
     s.add_argument("--studio", required=True, help="local copy of the Photo Studio folder")
     s.add_argument("--shoot", required=True, help="shoot name, '<date> <title>': work and pages go to <studio>/9 Studio files/<shoot>")
+    s.add_argument("--assistant", choices=list(S_.ASSISTANTS), help="who is culling (default: settings.json)")
     s.add_argument("--home", help="lat,lon used for the sun's height when a photo has no GPS (default: settings.json; '' = off)")
     s.add_argument("--tz", help="time zone of the camera clock when a photo records none (default: settings.json)")
     s.add_argument("--sample", action="store_true", help="the photos are the plugin's own test pictures: no OK needed")
     s.set_defaults(fn=cmd_scan)
-    g = sub.add_parser("agree", help="record the owner's OK to copy their photos into Claude's workspace")
+    g = sub.add_parser("agree", help="record the owner's OK to copy their photos into the assistant's workspace")
     g.add_argument("--studio", required=True)
-    g.set_defaults(fn=lambda a: print("recorded in", S_.agree(a.studio, dt.date.today().isoformat())))
+    g.add_argument("--assistant", choices=list(S_.ASSISTANTS))
+    g.set_defaults(fn=lambda a: (S_.use(a.studio, a.assistant), print("recorded in", S_.agree(a.studio, dt.date.today().isoformat()))))
+    v = sub.add_parser("apply", help="repeat the page's Apply in this copy of the studio folder, from its page_moves_*.json")
+    v.add_argument("moves")
+    v.add_argument("--studio", required=True)
+    v.set_defaults(fn=lambda a: print("moved", S_.apply_moves(a.studio, json.loads(Path(a.moves).read_text(encoding="utf-8")))))
+    d = sub.add_parser("models", help="download and check the model files (setup.sh)")
+    d.add_argument("--models", required=True)
+    d.set_defaults(fn=cmd_models)
     r = sub.add_parser("recommend")
     r.add_argument("work")
     r.add_argument("--rec", help="Claude's recommendations.json; without it the scan's automatic picks are used")
