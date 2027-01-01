@@ -1,5 +1,7 @@
 # Changes
 
+- **0.21.1** **Added:** `icloud.py copies --copy` makes the backup before it checks it: Finished to `3 Finished`, every
+  other good original to `7 Archive`. It never overwrites or removes anything there, and never copies `8 To delete`.
 - **0.21.0** Claude or Muse, and folders in layers.
   **Folders:** `7 Archive` (every good original, for the backup disk) and `8 To delete` (exact copies, and dark, blurred,
   accidental or eyes-closed shots with a better photo of the same scene kept) replace `8 Discarded`. Apply sorts

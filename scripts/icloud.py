@@ -11,14 +11,15 @@ whatever sends photos to an online library, or makes albums there, happens outsi
           have a finished copy; they belong on the backup disk, then can leave the library. A name is
           never proof: two cameras reuse IMG_0001, so a match needs the same size in bytes or the same
           capture time to the second.
-  copies  one shoot's Selected, Finished and Archive against the backup disk, file by file (sha256).
+  copies  one shoot's Selected, Finished and Archive against the backup folder or disk, file by file (sha256).
+          --copy first copies what is missing there.
   archive after Finished: the originals move from Selected to Archive (--undo brings them back to edit again).
   dupes   exact duplicates in a folder listing: same size first, then the same content (sha1 of staged
           copies). Keeps the oldest name of each group.
   albums  build '4 iCloud albums.html': a read-only mirror of the albums as they are online (from an albums
           file), with the To delete list.
 """
-import argparse, collections, datetime as dt, hashlib, json, re, sys
+import argparse, collections, datetime as dt, hashlib, json, re, shutil, sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -52,20 +53,36 @@ def rubbish(work):
     return out
 
 
-def copies(studio, backup, shoot):
+def copies(studio, backup, shoot, copy=False):
     """Is every photo of the shoot that matters also on the backup disk, with the same content, in whatever
-    folder? "8 To delete" is not checked: it does not need a copy."""
+    folder? "8 To delete" is not checked: it does not need a copy. copy: first add what is missing, in the
+    layers of the studio (an original still in Selected goes to Archive); a file already there is never replaced."""
     studio, backup, sha = Path(studio), Path(backup), lambda p: hashlib.sha256(p.read_bytes()).hexdigest()
     if studio.resolve() == backup.resolve() or not backup.is_dir():
         raise SystemExit("the backup must be another folder that exists, on another disk")
     tops = (S_.KEEP, S_.EDITED, S_.ARCHIVE, S_.OLD_DISCARD)
     files = lambda root: [p for t in tops for p in sorted((root / t / shoot).rglob("*")) if p.is_file()]
     there = files(backup)
-    have, names = {sha(p) for p in there}, {p.name for p in there}
+    have, names = set(), {p.name for p in there}
+    for p in there:
+        try:
+            have.add(sha(p))
+        except OSError:                                  # kept online only by a cloud folder: not proven, so not counted
+            print("cannot read %s in the backup: keep it on this device, then check again" % p.name)
     mine, missing, different = files(studio), [], []
     for p in mine:
         if sha(p) not in have:
-            (different if p.name in names else missing).append(p.relative_to(studio).as_posix())
+            rel = p.relative_to(studio)
+            if copy and p.name not in names:
+                q = backup / (S_.ARCHIVE if rel.parts[0] == S_.KEEP else rel.parts[0]) / Path(*rel.parts[1:])
+                q.parent.mkdir(parents=True, exist_ok=True)
+                part = q.with_name(q.name + ".part")         # a copy cut short never passes for the photo
+                shutil.copy2(p, part)
+                if sha(part) == sha(p) and not q.exists():
+                    part.rename(q)
+                    have.add(sha(q))
+                    continue
+            (different if p.name in names else missing).append(rel.as_posix())
     return {"shoot": shoot, "checked": len(mine), "missing": missing, "different": different,
             "ok": bool(mine) and not missing and not different}
 
@@ -208,6 +225,7 @@ def main():
     k.add_argument("studio")
     k.add_argument("backup", help="the copy of the studio folder on the other disk")
     k.add_argument("--shoot", required=True)
+    k.add_argument("--copy", action="store_true", help="first copy what is missing there; nothing is replaced or removed")
     k.add_argument("--out", required=True)
     m = sub.add_parser("archive", help="move a finished shoot's originals from Selected to Archive")
     m.add_argument("studio")
@@ -232,7 +250,7 @@ def main():
         return
     rd = lambda f: json.loads(Path(f).read_text(encoding="utf-8"))
     if a.cmd == "copies":
-        r = copies(a.studio, a.backup, a.shoot)
+        r = copies(a.studio, a.backup, a.shoot, a.copy)
         print("%s: %d checked, %d missing, %d different" % ("OK" if r["ok"] else "NOT SAFE YET", r["checked"], len(r["missing"]), len(r["different"])))
         Path(a.out).write_text(json.dumps(r, indent=1), encoding="utf-8")
         return

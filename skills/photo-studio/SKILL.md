@@ -158,14 +158,20 @@ a finished photo that comes back into the inbox is recognised and not judged aga
 
 Then move the originals out of view: `icloud.py archive <studio> --shoot "<shoot>"` on the user's computer (it needs
 only Python) moves them from Selected to Archive once every one has a finished copy; `--undo` brings them back to edit
-again. In view stays `3 Finished`. `7 Archive` and `3 Finished` are what the user copies to the unplugged backup disk.
+again. In view stays `3 Finished`. `7 Archive` and `3 Finished` are what gets backed up.
+
+**Backup.** `icloud.py copies <studio> <backup folder> --shoot "<shoot>" --copy --out <studio>/9 Studio files/<shoot>/work/copies.json`
+adds what is missing to the backup (`3 Finished`, `7 Archive`) and then checks every file. It never replaces or removes
+anything. Run it on the user's computer after `archive`, with both folders connected: `archive` and `copies` need only
+Python and `.claude-plugin/plugin.json`, `scripts/studio.py`, `scripts/icloud.py`, committed once per version to
+`9 Studio files/tools`. A cloud folder such as OneDrive is a second copy only once its upload has finished: ask the
+user to check that it says so. Check right after copying: files it later keeps online only can't be read from here. What the user deletes there or in the studio never follows to the other side.
 
 **After Finished (only if the user keeps their photos in an online library).** `icloud.py plan` lists,
 from a listing of that library, the finished photos to send and two lists. `to_archive`: originals with a
 finished copy and the rest of the archive. `to_delete`: what Apply put in `8 To delete`. Nothing is listed for deletion, and nothing in
 `to_archive` should leave the library, until 30 days after the cull and until `icloud.py copies <studio>
-<backup folder> --shoot "<shoot>" --out copies.json` says OK (pass it to `plan --copies`). Run `copies` on the
-user's computer, where both disks are; it needs only Python. Say what `waiting_for` holds in one line.
+<backup folder> --shoot "<shoot>" --out copies.json` says OK (pass it to `plan --copies`). Say what `waiting_for` holds in one line.
 `icloud.py dupes` finds exact duplicates. These are lists for the
 user. The plugin never uploads, never signs in and never deletes; sending photos or making albums
 online is the user's own step.
