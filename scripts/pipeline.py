@@ -473,10 +473,12 @@ def load(p):
     return im, exif
 
 
-def save(im, path, exif, version=""):
+def save(im, path, exif, version="", gps=True):
     kw = {"quality": 92, "icc_profile": srgb_icc_bytes}
     exif = exif if exif is not None else Image.Exif()
     exif[0x0131] = (STUDIO_TAG + " " + version).strip()     # Software: marks the file as finished by Photo Studio
+    if not gps and 0x8825 in exif:                          # no place in the finished photo
+        del exif[0x8825]
     kw["exif"] = exif.tobytes()
     path.parent.mkdir(parents=True, exist_ok=True)
     im.save(path, "JPEG", **kw)

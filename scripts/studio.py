@@ -21,6 +21,11 @@ import json, re
 from pathlib import Path
 
 INBOX, KEEP, DISCARD, EDITED, WORK = "1 Inbox", "2 Selected", "8 Discarded", "3 Finished", "9 Studio files"
+ASSISTANTS = {     # what the privacy page says about each one
+    "Claude": "Anthropic’s privacy policy applies to them.",
+    "Muse": "Meta’s privacy policy applies to them. Meta can use what you do with Muse to train its AI unless you "
+            "switch that off in Muse’s settings, under Data Controls.",
+}
 SHOOT_RX = re.compile(r"^\d{4}-\d\d-\d\d ")   # a shoot folder starts with its date; anything else is not a shoot
 HERE = Path(__file__).resolve().parent / "pages"
 VERSION = json.loads((HERE.parent.parent / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))["version"]
@@ -29,12 +34,15 @@ DEFAULT_SETTINGS = {
     "home": None,            # [lat, lon] used for the sun's height when a photo has no GPS; null = only photos with GPS
     "timezone": None,        # e.g. "Europe/Rome": the camera clock's zone when a photo doesn't record one
     "albums_page": False,    # show "4 iCloud albums" on the home page (needs an albums file made outside the plugin)
-    "photos_to_claude": None,  # the date the owner agreed that photos are copied into Claude's workspace; null = ask first
-    "sidecars": False,       # write a .xmp next to each photo the cull discards (rejected + Claude's reason), for darktable / digiKam
+    "assistant": "Claude",   # who culls and edits: "Claude" or "Muse". The pages use this name
+    "photos_to_claude": None,  # the date the owner agreed that photos are copied into Claude's workspace; null = ask first.
+                             # Muse has its own line, photos_to_muse: a yes to one is never a yes to the other
+    "gps_in_finished": True,  # False: finished photos carry no place (for shared albums); date and time stay
+    "sidecars": False,       # write a .xmp next to each photo the cull discards (rejected + the reason), for darktable / digiKam
 }
 DEFAULT_TASTE = """# How I cull
 
-Claude reads this before every cull and follows it. Change anything: it is yours.
+The assistant reads this before every cull and follows it. Change anything: it is yours.
 
 ## The four rules
 1. One strong frame per scene. A landscape needs one photo, not five attempts.
@@ -94,19 +102,65 @@ def ensure_user_files(studio):
     return made
 
 
+def who(studio):
+    """The assistant working in this studio: Claude unless settings.json names another one."""
+    w = settings(studio).get("assistant")
+    return w if w in ASSISTANTS else "Claude"
+
+
+def _ok_key(assistant):
+    return "photos_to_" + assistant.lower()
+
+
 def agreed(studio):
-    """True once the owner has agreed that photos are copied into Claude's workspace (settings.json)."""
-    return bool(settings(studio).get("photos_to_claude"))
+    """True once the owner has agreed that photos are copied into this assistant's workspace (settings.json)."""
+    return bool(settings(studio).get(_ok_key(who(studio))))
 
 
-def agree(studio, day):
-    """Record the owner's yes in settings.json (creating it with the defaults if needed). Returns the file."""
+def _set(studio, **values):
     ensure_user_files(studio)
     f = Path(studio) / WORK / "settings.json"
     s = json.loads(f.read_text(encoding="utf-8"))
-    s["photos_to_claude"] = day
+    s.update(values)
     f.write_text(json.dumps(s, indent=1) + "\n", encoding="utf-8")
     return f
+
+
+def use(studio, assistant):
+    """Work with this assistant from now on. Its photo permission is its own."""
+    if assistant and assistant != who(studio):
+        _set(studio, assistant=assistant)
+
+
+def agree(studio, day):
+    """Record the owner's yes, for the assistant in use, in settings.json. Returns the file."""
+    return _set(studio, **{_ok_key(who(studio)): day})
+
+
+def ask_first(studio, sample=False):
+    """Stop here until the owner has said yes to this assistant having their photos."""
+    if not sample and not agreed(studio):
+        w = who(studio)
+        print("STOP: the owner has not agreed yet that their photos are copied into %s's workspace.\n"
+              "Ask first, in one sentence; on yes run: cull_assist.py agree --studio <studio> --assistant %s  "
+              "(the sample needs no OK: --sample)" % (w, w))
+        raise SystemExit(4)
+
+
+def apply_moves(studio, log):
+    """Repeat in this copy of the studio folder what the page's Apply did on the user's computer (its
+    page_moves_*.json). Only from the inbox, Selected or Finished, only into Selected or Discarded."""
+    root, n = Path(studio).resolve(), 0
+    for src, dst in log["moves"]:
+        s, d = (root / src).resolve(), (root / dst).resolve()
+        if not any(s.is_relative_to(root / x) for x in (INBOX, KEEP, EDITED)) or \
+                not any(d.is_relative_to(root / x) for x in (KEEP, DISCARD)):
+            raise SystemExit("refused: %s -> %s is not a Photo Studio move" % (src, dst))
+        if s.exists() and not d.exists():
+            d.parent.mkdir(parents=True, exist_ok=True)
+            s.rename(d)
+            n += 1
+    return n
 
 
 def remap_index(idx, keep_dir, moves=None):
@@ -125,12 +179,13 @@ def remap_index(idx, keep_dir, moves=None):
     return out
 
 
-def page(name, data, extra=None):
+def page(name, data, extra=None, assistant="Claude"):
     """A page template with the shared style and folder code inlined and its data written in: one file that
     opens by double-click. extra: {placeholder: text} for a page's own large blocks (thumbnails)."""
     html = (HERE / name).read_text(encoding="utf-8")
     html = html.replace("/*__UI_CSS__*/", (HERE / "ui.css").read_text(encoding="utf-8"))
     html = html.replace("/*__FOLDER_JS__*/", (HERE / "folder.js").read_text(encoding="utf-8"))
+    html = html.replace("__POLICY__", ASSISTANTS[assistant]).replace("Claude", assistant)   # before any data goes in
     for k, v in (extra or {}).items():
         html = html.replace(k, v)
     return html.replace("__DATA__", json.dumps(data, ensure_ascii=False))
@@ -159,8 +214,9 @@ def write_studio_home(studio):
     alb = root / WORK / "iCloud library" / "albums_page.json"
     albums = json.loads(alb.read_text(encoding="utf-8")).get("summary") if alb.exists() and settings(root)["albums_page"] else None
     data = {"version": VERSION, "rows": rows, "albums": albums, "names": [INBOX, KEEP, DISCARD, EDITED, WORK]}
+    w = who(root)
     root.mkdir(parents=True, exist_ok=True)
-    (root / "Photo Studio.html").write_text(page("studio.html", data), encoding="utf-8")
-    (root / "Start here.html").write_text(page("start.html", {"version": VERSION, "names": data["names"], "albums": bool(albums)}), encoding="utf-8")
-    (root / "Where your photos go.html").write_text(page("privacy.html", {"version": VERSION}), encoding="utf-8")
+    (root / "Photo Studio.html").write_text(page("studio.html", data, assistant=w), encoding="utf-8")
+    (root / "Start here.html").write_text(page("start.html", {"version": VERSION, "names": data["names"], "albums": bool(albums), "attach": w != "Claude"}, assistant=w), encoding="utf-8")
+    (root / "Where your photos go.html").write_text(page("privacy.html", {"version": VERSION}, assistant=w), encoding="utf-8")
     return root / "Photo Studio.html"

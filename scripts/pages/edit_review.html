@@ -121,7 +121,7 @@ function seg(){const n=items.filter(r=>choice(r)==='discard').length;if(!n)view=
  const b=document.createElement('button');b.className=view===k?'on':'';b.innerHTML=l+'<i>'+c+'</i>';b.onclick=()=>{view=k;render()};el.appendChild(b)});
  document.getElementById('sub').textContent=D.title+' · '+items.length+' photos'+(touched?' · Claude suggested changes on '+touched:'');document.getElementById('lookname').textContent=LN[DL]}
 const vis=r=>view==='all'||choice(r)==='discard';
-const caption=r=>{const c=r.notes.filter(n=>n.startsWith('Claude: ')).map(n=>n.slice(8));return (c.length?c:r.notes).join(' · ')};
+const caption=r=>{const c=r.notes.filter(n=>n.startsWith('AI: ')).map(n=>n.slice(4));return (c.length?c:r.notes).join(' · ')};
 function render(){seg();const g=document.getElementById('g');g.innerHTML='';items.filter(vis).forEach(r=>{const c=choice(r);const d=document.createElement('div');d.className='card'+(c==='discard'?' out':'');
  const bd=c==='discard'?'<span class="badge out">Discarded</span>':c==='original'?'<span class="badge orig">Original</span>':(LK[r.rel]?'<span class="badge">'+esc(LN[LK[r.rel]])+(colSet(COL[r.rel])?' · adjusted':'')+'</span>':(colSet(COL[r.rel])?'<span class="badge">Adjusted</span>':(c!=='edit'?'<span class="badge">'+LABEL[c]+'</span>':'')));
  d.innerHTML='<div class="ph"><img loading="lazy" src="'+(peek?TH[r.i].b:shown(r))+'" alt="">'+bd+'</div>'+(caption(r)?'<div class="cap">'+esc(caption(r))+'</div>':'');

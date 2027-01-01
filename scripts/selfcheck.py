@@ -9,6 +9,9 @@ Runs in a throwaway copy, never on the user's photos:
               golden.json exactly (a missing flag = a defect the scan would now miss; an extra
               flag = a new false alarm).
   1a. cache   a second scan of the same photos reuses every measurement and gives the identical index.
+  2. phone    with Muse chosen: Claude's OK does not count as Muse's; HEIC photos go through the cull and the
+              edit; a Live Photo clip travels with its photo; shut and open eyes are told apart in dark photos
+              and on small faces; the pages name Muse; finished photos carry no place when asked.
   1b. coach   every technical fault explained with a fix, with the right numbers.
   3. edit     (the cull's Apply simulated: keepers into 2 Selected/<shoot>) edit_assist.py run: every kept fixture
               previewed, only the crooked one straightened, only the grainy one denoised, corrections within
@@ -22,7 +25,8 @@ Runs in a throwaway copy, never on the user's photos:
               moves a discard with its finished copy; with sidecars on, Apply marks each discard rejected in a
               photo.jpg.xmp and Undo takes it back; "keep about N" shows beside the count; the home page lists the shoots; no page throws an error,
               at desktop and tablet width, in light and dark mode.
-  7. library  the send / to-delete plan and the exact-duplicates check.
+  7. library  the send / to-delete / to-archive plan: nothing to delete before two copies are confirmed and the
+              grace period is over, never the only photo of a scene; the exact-duplicates check.
   8. clean    nothing personal ships: no e-mail address, user folder or drive path in any file, no GPS in a
               fixture, a document is blurred in the Cull page, one version everywhere.
 
@@ -66,6 +70,9 @@ def main():
     sargs = ["--studio", studio, "--shoot", SHOOT]
     work = studio / "9 Studio files" / SHOOT / "work"
     fails = []
+
+    from concurrent.futures import ThreadPoolExecutor
+    phone = ThreadPoolExecutor(1).submit(step_phone, base, a.models)      # its own studio: runs beside the rest
 
     # 0. ask first: no OK in settings.json, no scan; `agree` records it
     import subprocess as _sp0
@@ -144,13 +151,21 @@ def main():
     got = {k.replace("/", "_"): v for k, v in got.items()}
 
     # 3-6. edit stage (stops at the first step that cannot run)
+    import pipeline
+    colour = bool(pipeline.dt_cli())                     # without darktable only Natural is offered, so only Natural is proved
     for name, step in (("3 edit ", step_edit), ("4 looks", step_looks), ("5 order", step_order), ("6 pages", step_pages)):
+        if not colour and name[0] in "45":
+            print("%s  SKIPPED: no darktable, offer only the Natural look" % name)
+            continue
         f = step(base, keep_dir, work, got, kept, sargs)
         fails += f
         print("%s  %s" % (name, "OK" if not f else "FAIL"))
         if f and name.startswith("3"):
             break
 
+    f = phone.result()
+    fails += f
+    print("2 phone  %s" % ("OK" if not f else "FAIL"))
     for name, step in (("7 library", step_icloud), ("8 clean ", lambda b: step_clean(b, work))):
         f = step(base)
         fails += f
@@ -163,7 +178,7 @@ def main():
         for f in fails:
             print("  -", f)
         sys.exit(1)
-    print("\nSELF-CHECK PASSED")
+    print("\nSELF-CHECK PASSED" + ("" if colour else " (Natural look only: darktable is missing)"))
 
 
 def _rd(p):
@@ -183,8 +198,9 @@ def step_icloud(base):
     (w / "edit" / "edit_decisions.json").write_text(json.dumps({"choice": {"D.JPG": "discard"}}))
     lst = [{"name": n, "size": 10, "type": "file"} for n in ("A.HEIC", "C.JPG", "X.jpg")] + [{"name": "E.HEIC", "size": 99, "type": "file"}]
     r, f = IC.plan(w, ["A_e.jpg", "B_e.jpg", "E_e.jpg"], lst), []    # E.HEIC: same number, other camera, other photo
-    if r["send"] != ["A_e.jpg", "B_e.jpg", "E_e.jpg"] or sorted(d["name"] for d in r["to_delete"]) != ["A.HEIC", "C.JPG"]:
-        f.append("icloud plan: send %s, to delete %s" % (r["send"], [d["name"] for d in r["to_delete"]]))
+    if r["send"] != ["A_e.jpg", "B_e.jpg", "E_e.jpg"] or sorted(d["name"] for d in r["to_archive"]) != ["A.HEIC", "C.JPG"] or r["to_delete"]:
+        f.append("icloud plan: %s" % r)
+    f += _rubbish_checks(base / "ic")
     st = base / "ic" / "staged"
     st.mkdir()
     for n, b_ in (("P.jpg", b"same"), ("P(1).jpg", b"same"), ("Q.jpg", b"diff")):
@@ -196,6 +212,121 @@ def step_icloud(base):
                                    "to_delete": [{"name": "P(1).jpg", "why": "copy", "group": "Duplicates"}]}, st, base / "ic" / "studio")
     if "1 albums" not in summary or "__DATA__" in out.read_text(encoding="utf-8"):
         f.append("library: the albums mirror page was not built (%s)" % summary)
+    return f
+
+
+def _rubbish_checks(base):
+    """What may be listed for deletion, and when."""
+    import datetime as dt
+    import icloud as IC
+    f, sh = [], "2026-01-01 R"
+    st, bk = base / "pc", base / "disk"
+    w = st / "9 Studio files" / sh / "work"
+    (w / "edit").mkdir(parents=True)
+    row = lambda i, rel, stack, flags=(), **k: dict({"i": i, "rel": rel, "stack": stack, "flags": list(flags), "rec": "discard", "bytes": 100 + i,
+                                                     "time": "2026-01-01T10:00:%02d" % i}, **k)
+    items = [row(0, "keep.jpg", 0, rec="keep"), row(1, "blur.jpg", 0, ["BLUR"]), row(2, "only.jpg", 1, ["BLUR"]),        # only: a moment's only photo
+             row(3, "nice.jpg", 0), row(4, "copy.jpg", 0, ["DUP_EXACT"], dup_of=0), row(5, "mine.jpg", 0, ["EYES_CLOSED"], rec="keep"),
+             row(6, "orphan.jpg", 2, ["DUP_EXACT"], dup_of=2), row(7, "a/twin.jpg", 0, ["BLUR"]), row(8, "b/twin.jpg", 0)]
+    (w / "index.json").write_text(json.dumps({"title": sh, "items": items}))
+    flat = lambda r: r.replace("/", "_")
+    mv = [["1 Inbox/" + it["rel"], "%s/%s/%s" % ("2 Selected" if it["rel"] == "keep.jpg" else "8 Discarded", sh, flat(it["rel"]))] for it in items]
+    (w / "page_moves_cull.json").write_text(json.dumps({"when": "2026-01-02T10:00:00Z", "moves": mv}))
+    for _, d in mv:
+        for root in (st, bk):
+            (root / d).parent.mkdir(parents=True, exist_ok=True)
+            (root / d).write_bytes(d.encode())
+    lib = [{"name": Path(it["rel"]).name, "size": it["bytes"]} for it in items]
+    go = lambda c, day: IC.plan(w, [], lib, None, c, dt.date(2026, day[0], day[1]))
+    (bk / mv[1][1]).unlink()                             # rubbish does not have to be on the backup disk
+    c = IC.copies(st, bk, sh)
+    late = go(c, (3, 1))
+    if not c["ok"] or sorted(d["name"] for d in late["to_delete"]) != ["blur.jpg", "copy.jpg"] \
+            or sorted(d["name"].split("/")[-1] for d in late["to_delete_on_pc"]) != ["a_twin.jpg", "blur.jpg", "copy.jpg"]:
+        f.append("rubbish: wrong list %s %s %s" % (c, late["to_delete"], late["to_delete_on_pc"]))
+    early, blind = go(c, (1, 20)), go(None, (3, 1))
+    if early["to_delete"] or early["to_delete_on_pc"] or blind["to_delete"] or blind["to_delete_on_pc"] or not early["waiting_for"]:
+        f.append("rubbish: listed before the grace period or without a second copy")
+    (bk / mv[3][1]).write_bytes(b"?" * len(mv[3][1]))    # same size, other content
+    (bk / mv[0][1]).unlink()
+    c = IC.copies(st, bk, sh)
+    if c["ok"] or c["missing"] != [mv[0][1]] or c["different"] != [mv[3][1]] or go(c, (3, 1))["to_delete"]:
+        f.append("rubbish: a missing or damaged backup copy went unnoticed %s" % c)
+    (w / "edit" / "edit_decisions.json").write_text(json.dumps({"choice": {"keep.jpg": "discard"}}))
+    if IC.rubbish(w):
+        f.append("rubbish: the better photo was discarded in the edit, so nothing may be listed")
+    return f
+
+
+def step_phone(base, models):
+    """A small studio worked by Muse, with iPhone-style files made here from the test pictures."""
+    import numpy as np
+    import pillow_heif
+    from PIL import Image
+    import pipeline as PL, studio as S_
+    pillow_heif.register_heif_opener()
+    f, st, sh = [], base / "phone", "2026-01-01 Phone"
+    shutil.rmtree(st, ignore_errors=True)
+    box = st / "1 Inbox"
+    box.mkdir(parents=True)
+    for n, (name, src) in enumerate((("open", "IMG_0100.jpg"), ("shut", "IMG_0101.jpg"))):
+        im = Image.open(FIX / "09" / src).convert("RGB")
+        ex = Image.Exif()
+        ex[306], ex[271] = "2026:01:01 10:0%d:00" % n, "Apple"
+        ex.get_ifd(0x8769)[36867] = ex[306]
+        ex.get_ifd(0x8825).update({1: "N", 2: (45.0, 0.0, 0.0), 3: "E", 4: (10.0, 0.0, 0.0)})
+        im.save(box / (name + ".HEIC"), quality=92, exif=ex.tobytes())
+        dark = Image.fromarray((153 * (np.asarray(im) / 255.0) ** 2.2).astype(np.uint8))
+        small = Image.new("RGB", im.size, (120, 125, 120))
+        small.paste(im.resize((im.width * 3 // 10,) * 2), (80, 160))
+        dark.save(box / (name + "_dark.jpg"), quality=92, exif=ex.tobytes())
+        small.save(box / (name + "_small.jpg"), quality=92, exif=ex.tobytes())
+    (box / "open.MOV").write_bytes(b"clip")
+    (box / "holiday.mov").write_bytes(b"video")
+    S_.agree(st, "2026-01-01")                           # the yes given to Claude...
+    scan = [PY, HERE / "cull_assist.py", "scan", box, "--studio", st, "--shoot", sh, "--models", models, *PLACE]
+    r = subprocess.run([*map(str, scan), "--assistant", "Muse"], capture_output=True, text=True)
+    if r.returncode != 4 or "Muse's workspace" not in r.stdout:
+        return ["phone: ...is not a yes to Muse: the scan should stop and ask"]
+    run(HERE / "cull_assist.py", "agree", "--studio", st, "--assistant", "Muse")
+    if run(*scan[1:]).returncode:
+        return ["phone: the scan failed"]
+    w = st / "9 Studio files" / sh / "work"
+    items = {it["rel"]: it for it in _rd(w / "index.json")["items"]}
+    wrong = [r_ for r_, it in items.items() if ("EYES_CLOSED" in it["flags"]) != r_.startswith("shut")]
+    if len(items) != 6 or wrong:
+        f.append("phone: %d photos, eyes judged wrong on %s" % (len(items), wrong))
+    if items["open.HEIC"]["companions"] != ["open.MOV"]:
+        f.append("phone: the Live Photo clip does not travel with its photo")
+    page = (st / "9 Studio files" / sh / "1 Cull.html").read_text(encoding="utf-8")
+    priv = (st / "Where your photos go.html").read_text(encoding="utf-8")
+    if "Claude" in page + priv or "Tell Muse" not in page or "Meta’s privacy policy" not in priv:
+        f.append("phone: the pages should name Muse, and only Muse")
+    mv = [["1 Inbox/" + p, "%s/%s/%s" % ("2 Selected" if it["rel"].endswith("HEIC") else "8 Discarded", sh, p)]
+          for it in items.values() for p in [it["rel"]] + it["companions"]]
+    (w / "page_moves_cull.json").write_text(json.dumps({"when": "2026-01-01T10:00:00Z", "moves": mv}))
+    run(HERE / "cull_assist.py", "apply", w / "page_moves_cull.json", "--studio", st)
+    sel = st / "2 Selected" / sh
+    if sorted(p.name for p in sel.glob("*")) != ["open.HEIC", "open.MOV", "shut.HEIC"] or [p.name for p in box.glob("*")] != ["holiday.mov"]:
+        return f + ["phone: Apply was not repeated correctly"]
+    try:
+        S_.apply_moves(st, {"moves": [["1 Inbox/holiday.mov", "../holiday.mov"]]})
+        f.append("phone: a move out of the studio folder was accepted")
+    except SystemExit:
+        pass
+    S_._set(st, gps_in_finished=False)
+    eo = w / "edit"
+    if run(HERE / "edit_assist.py", "run", sel, "--index", w / "index.json", "--studio", st, "--shoot", sh, "--no-looks").returncode:
+        return f + ["phone: the edit failed on HEIC"]
+    (eo / "edit_decisions.json").write_text(json.dumps({"look": "natural", "choice": {"shut.HEIC": "original"}}))
+    run(HERE / "edit_assist.py", "finalize", sel, "--out", eo, "--decisions", eo / "edit_decisions.json")
+    if not PL.load(sel / "open.HEIC")[1].get_ifd(0x8825):
+        f.append("phone: the test photo lost its place before the test")
+    for n in ("open_e.jpg", "shut.jpg"):
+        p = eo / "final" / n
+        ex = Image.open(p).getexif() if p.exists() else {}
+        if not ex or ex.get_ifd(0x8825) or 0x8825 in ex or ex.get(306, "")[:10] != "2026:01:01":
+            f.append("phone: %s should exist, keep its date and carry no place" % n)
     return f
 
 
@@ -267,7 +398,7 @@ def step_looks(base, lib, work, got, kept, sargs):
         p = eout / "edit_looks" / ("%s.js" % k)
         if not p.exists() or p.read_text(encoding="utf-8").count('"L": "data:image') != len(kept):
             f.append("looks: %s previews missing" % k)
-    # Claude's per-photo touch: written into the built edit, the page starts from it, the user's own choice wins
+    # the assistant's per-photo touch: written into the built edit, the page starts from it, the user's own choice wins
     t_rel = sorted(kept)[0]
     (base / "touch.json").write_text(json.dumps({t_rel: {"bright": 25, "warmth": -10, "amt": 60, "look": "classic_chrome",
                                                          "why": "a touch brighter"}}), encoding="utf-8")
@@ -275,7 +406,7 @@ def step_looks(base, lib, work, got, kept, sargs):
     s0 = _rd(eout / "edit_index.json")["start"].get(t_rel, {})
     note = next((x["notes"] for x in _rd(eout / "edit_index.json")["items"] if x["rel"] == t_rel), [])
     if r.returncode or s0.get("look") != "classic_chrome" or s0.get("colour", {}).get("bright") != 25 \
-            or s0.get("colour", {}).get("amt") != 60 or "Claude: a touch brighter" not in note \
+            or s0.get("colour", {}).get("amt") != 60 or "AI: a touch brighter" not in note \
             or '"bright": 25' not in (eout / "edit_review.html").read_text(encoding="utf-8"):
         f.append("looks: touch not written into the page (%s)" % s0)
     tilt =next((x["rel"] for x in ei["items"] if x.get("straightened")), None)
@@ -484,7 +615,8 @@ def step_pages(base, lib, work, got, kept, sargs):
         return ["pages: recommend --keep-about failed: %s" % rr.stderr[-300:]]
     _sh.copy2(sw / "cull.html", root / "cull_sc.html")
     _sh.copy2(work / "edit" / "edit_review.html", root / "edit" / "edit_review.html")
-    _sh.copytree(work / "edit" / "edit_looks", root / "edit" / "edit_looks")
+    if (work / "edit" / "edit_looks").exists():          # absent without darktable
+        _sh.copytree(work / "edit" / "edit_looks", root / "edit" / "edit_looks")
     import icloud as IC, studio as S_
     _sh.copy2(S_.write_studio_home(base / "studio_home"), root / "studio.html")
     _sh.copy2(base / "studio_home" / "Where your photos go.html", root / "privacy.html")
@@ -519,7 +651,7 @@ def step_pages(base, lib, work, got, kept, sargs):
     st, se, h, mo, cr = o["studio"], o["sedit"], o["home"], o["more"], o["crop"]
     if not o["records"]["n"] or not o["records"]["all_out"]:
         f.append("pages: documents should start marked for Discarded %s" % o["records"])
-    if o["tiles"]["shown"] != o["tiles"]["looks"]:
+    if o["tiles"]["shown"] != (o["tiles"]["looks"] if o["tiles"]["looks"] > 1 else 0):      # one look: nothing to choose
         f.append("pages: every look tile should show the photo in that look %s" % o["tiles"])
     f += ["pages: " + x for x in o["fit"]]
     try:

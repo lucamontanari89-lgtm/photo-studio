@@ -1,6 +1,6 @@
 ---
 name: photo-studio
-description: "Cull and edit a shoot of JPEG photos with the user: Claude recommends the keepers by the user's own rules, the user decides on simple pages that live in a Photo Studio folder on their computer, then Claude renders the finished photos with natural looks (darktable). Never deletes a photo. Use when the user says photo studio or new photos, drops photos in the inbox, says done after a page, or asks to cull, pick, edit, grade or finish their photos."
+description: "Cull and edit a shoot of JPEG or HEIC photos with the user: Claude recommends the keepers by the user's own rules, the user decides on simple pages that live in a Photo Studio folder on their computer, then Claude renders the finished photos with natural looks (darktable). Never deletes a photo. Use when the user says photo studio or new photos, drops photos in the inbox, says done after a page, or asks to cull, pick, edit, grade or finish their photos."
 ---
 
 # Photo Studio
@@ -12,15 +12,20 @@ everything moves, with a count check and Undo.
 ## Rules
 
 - **Build by subtraction.** Before adding a control, a step or a file, look for one to remove.
-- **Never delete.** Discards move to `8 Discarded`. Never remove or overwrite a user's photo.
-- **JPEG only.** A RAW file travels with the JPEG of the same name and is never opened.
+- **Never delete.** Discards move to `8 Discarded`. Never remove or overwrite a user's photo. What may really go
+  is only ever a list (After Finished); the user does every removal.
+- **Claude or Muse.** This skill is written for Claude. Another assistant reads its own name wherever it says
+  Claude and passes `--assistant <name>` to `agree`, `scan` and `edit_assist.py run`. Muse also follows
+  `references/muse.md`. Claude passes `--assistant Claude`, so a studio last used with Muse switches back.
+- **JPEG and HEIC.** A RAW file or a Live Photo clip travels with the photo of the same name and is never opened.
+  Finished photos are JPEG in standard colour: an iPhone HEIC keeps its wider colour and HDR only in the original.
 - **Natural, professional editing.** No effects, no retouching.
 - **The pages are files on the user's computer**, never hosted. Don't drive the user's screen.
 - **One human line per photo.** No raw scores, flags or measurements in anything the user reads.
 - **Privacy.** Photos are copied into this workspace only for the cull and the edit. If the user asks
   where their photos go, point them to `Where your photos go.html` in the studio folder and say the same.
 - **Ask before photos leave the computer.** Before staging the user's own photos, read `settings.json`.
-  If `photos_to_claude` is empty, ask once, in one sentence: "To cull and edit, I copy this shoot's photos
+  If `photos_to_claude` (for Muse, `photos_to_muse`: one yes never covers the other) is empty, ask once, in one sentence: "To cull and edit, I copy this shoot's photos
   into my workspace in Claude's cloud; your originals stay in your folder and nothing is deleted. OK?"
   On yes: `cull_assist.py agree --studio <studio>` and commit `settings.json`. On no: stop, stage
   nothing, and offer the sample. The scan refuses to run until the OK is recorded.
@@ -49,7 +54,8 @@ downloads a small choices file instead: the user sends it to Claude, and Claude 
 
 **The user's own files** (read them at the start of every session; never keep their content in the plugin):
 - `settings.json`: `home` ([lat, lon] for the sun's height when a photo has no GPS), `timezone`,
-  `albums_page`, `photos_to_claude` (the date of the user's OK, see Rules), `sidecars` (true: the Cull
+  `albums_page`, `assistant`, `photos_to_claude` / `photos_to_muse` (the date of the user's OK, see Rules),
+  `gps_in_finished` (false: finished photos carry no place, for albums shared with others; the originals keep it), `sidecars` (true: the Cull
   page's Apply writes a `photo.jpg.xmp` next to each discard, marked rejected with the reason, for
   darktable or digiKam users; off by default, turn on only when asked). The first scan writes neutral
   defaults; ask for the time zone once and fill it in.
@@ -108,6 +114,7 @@ offered: say so in one sentence.
    `cover.jpg`, `work/index.json`, and `settings.json` / `taste.md` if the scan just created them.
    The home page lists the shoot folders it finds in the local studio: create empty folders for the
    user's other shoots first so none disappears.
+   If `recommend` prints a gap in the dates of a monthly shoot, pass it on in one line.
 5. The user reviews and presses Apply (keepers → `2 Selected/<shoot>`, the rest → `8 Discarded/<shoot>`).
 
 Tie-breakers between near-equal frames: `references/canon-cull.md`.
@@ -145,8 +152,13 @@ Finished photos are `<name>_e.jpg`, carry their capture date and the tag "photo-
 a finished photo that comes back into the inbox is recognised and not judged again.
 
 **After Finished (only if the user keeps their photos in an online library).** `icloud.py plan` lists,
-from a listing of that library, the finished photos to send and the files that could go (originals
-now replaced, the shoot's discards); `icloud.py dupes` finds exact duplicates. These are lists for the
+from a listing of that library, the finished photos to send and two lists. `to_archive`: originals with a
+finished copy and ordinary discards, which belong on the user's backup disk. `to_delete`: only exact copies and
+clear technical failures whose scene has a better photo kept. Nothing is listed for deletion, and nothing in
+`to_archive` should leave the library, until 30 days after the cull and until `icloud.py copies <studio>
+<backup folder> --shoot "<shoot>" --out copies.json` says OK (pass it to `plan --copies`). Run `copies` on the
+user's computer, where both disks are; it needs only Python. Say what `waiting_for` holds in one line.
+Heirlooms and anything `taste.md` protects come off the list. `icloud.py dupes` finds exact duplicates. These are lists for the
 user. The plugin never uploads, never signs in and never deletes; sending photos or making albums
 online is the user's own step.
 

@@ -22,12 +22,7 @@ if ! "$VENV/bin/python" -c "import mediapipe, cv2, onnxruntime, scipy, pillow_he
     "$VENV/bin/python" -m pip install -q -r "$HERE/requirements.txt"
   fi
 fi
-fetch() {  # name url
-  [ -s "$MODELS/$1" ] || curl -fsSL --retry 2 -o "$MODELS/$1" "$2" || echo "warning: could not download $1 (the scan still runs without it)" >&2
-}
-fetch yunet_n_640_640.onnx https://raw.githubusercontent.com/ShiqiYu/libfacedetection.train/master/onnx/yunet_n_640_640.onnx
-fetch mobilenetv2-12.onnx https://media.githubusercontent.com/media/onnx/models/main/validated/vision/classification/mobilenet/model/mobilenetv2-12.onnx
-fetch synset.txt https://raw.githubusercontent.com/onnx/models/main/validated/vision/classification/synset.txt
+"$VENV/bin/python" "$HERE/cull_assist.py" models --models "$MODELS"
 # darktable renders the colour looks (looks/darktable); without it only Natural is offered
 if ! command -v darktable-cli >/dev/null 2>&1; then
   (apt-get install -y -q darktable >/dev/null 2>&1 || (apt-get update -q >/dev/null 2>&1 && apt-get install -y -q darktable >/dev/null 2>&1)) \

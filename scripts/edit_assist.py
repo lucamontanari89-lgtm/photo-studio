@@ -128,10 +128,12 @@ def _preview(job):
 
 
 def cmd_run(a):
+    S_.use(a.studio, a.assistant)
     w, pg = S_.local_dirs(a.studio, a.shoot)             # photos: the shoot's keep folder; pages: 9 Studio files/<shoot>
     a.out, a.pages = a.out or str(w / "edit"), a.pages or str(pg)
     root, out = Path(a.folder).resolve(), Path(a.out).resolve()
     idx = json.loads(Path(a.index).read_text(encoding="utf-8"))
+    S_.ask_first(a.studio, idx.get("sample"))
     claude = {it["rel"] for it in idx["items"] if it.get("rec") == "keep"}         # records are not picks
     mv = Path(a.index).parent / "page_moves_cull.json"
     idx = S_.remap_index(idx, root, json.loads(mv.read_text(encoding="utf-8")) if mv.exists() else None)
@@ -214,15 +216,20 @@ def cmd_run(a):
 
 
 def _final(job):
-    root, dest, r, ch, look, colour, crop = job
+    root, dest, r, ch, look, colour, crop, gps = job
     o = outrel(r["rel"]) if ch != "original" else r["rel"]
+    if ch == "original" and not gps:                     # unedited, but written again: the file itself holds the place
+        o = str(Path(o).with_suffix(".jpg"))
     (dest / o).parent.mkdir(parents=True, exist_ok=True)
-    if ch == "original":
+    if ch == "original" and gps:
         shutil.copy2(root / r["rel"], dest / o)
+    elif ch == "original":
+        im, exif = load(root / r["rel"])
+        save(im, dest / o, dated(exif, r.get("time")), __version__, gps=False)
     else:
         im, exif = load(root / r["rel"])
         tilt = -r["straightened"] if ch == "edit" and r.get("straightened") else None
-        save(render(im, look, r.get("adjust", {}), tilt, colour, crop, r.get("focus")), dest / o, dated(exif, r.get("time")), __version__)
+        save(render(im, look, r.get("adjust", {}), tilt, colour, crop, r.get("focus")), dest / o, dated(exif, r.get("time")), __version__, gps)
     if r.get("time"):                                    # the file's own date too: Photos and Explorer sort by it
         t = dt.datetime.fromisoformat(r["time"]).timestamp()
         os.utime(dest / o, (t, t))
@@ -260,15 +267,16 @@ def apply_touch(rec, t, col, looks):
     if col.get("amt", 100) >= 100:
         col.pop("amt", None)
     lk = t.get("look") if t.get("look") in looks else None
-    rec["notes"] = [n for n in rec.get("notes", []) if not n.startswith("Claude: ")]
+    rec["notes"] = [n for n in rec.get("notes", []) if not n.startswith(("AI: ", "Claude: "))]
     if t.get("why"):
-        rec["notes"].append("Claude: " + t["why"])
+        rec["notes"].append("AI: " + t["why"])
     return lk
 
 
 def write_pages(a, out, meta, main, extra):
     (out / "edit_index.json").write_text(json.dumps(meta, indent=1), encoding="utf-8")
-    (out / "edit_review.html").write_text(S_.page("edit_review.html", meta, {"__THUMBS__": json.dumps(main)}), encoding="utf-8")
+    (out / "edit_review.html").write_text(S_.page("edit_review.html", meta, {"__THUMBS__": json.dumps(main)},
+                                                       assistant=S_.who(a.studio) if a.studio else "Claude"), encoding="utf-8")
     if a.pages:                                          # the shoot's pages folder
         pg = Path(a.pages).resolve()
         pg.mkdir(parents=True, exist_ok=True)
@@ -313,6 +321,7 @@ def cmd_finalize(a):
     meta = json.loads((out / "edit_index.json").read_text(encoding="utf-8"))
     d = json.loads(Path(a.decisions).read_text(encoding="utf-8"))
     batch = d.get("look") or meta.get("default_look", "natural")
+    gps = S_.settings(root.parents[1]).get("gps_in_finished", True)      # root = <studio>/2 Selected/<shoot>
     jobs, discard = [], [r for r in meta["items"] if d.get("choice", {}).get(r["rel"]) == "discard"]
     for r in meta["items"]:
         if r["status"] != "edited" or r in discard:
@@ -321,7 +330,7 @@ def cmd_finalize(a):
         if look not in LOOKS:
             raise SystemExit("unknown look %r for %s" % (look, r["rel"]))
         jobs.append((root, Path(a.dest).resolve() if a.dest else out / "final", r, d.get("choice", {}).get(r["rel"], "edit"), look,
-                     d.get("colour", {}).get(r["rel"]), d.get("crop", {}).get(r["rel"])))
+                     d.get("colour", {}).get(r["rel"]), d.get("crop", {}).get(r["rel"]), gps))
     done = _run_all(_final, jobs, a.workers)
     n = {}
     for ch, look in done:
@@ -343,6 +352,7 @@ def main():
     r.add_argument("--studio", required=True, help="local copy of the Photo Studio folder")
     r.add_argument("--shoot", required=True, help="shoot name: photos come from '2 Selected/<shoot>', pages go to 9 Studio files/<shoot>")
     r.add_argument("--title")
+    r.add_argument("--assistant", choices=list(S_.ASSISTANTS), help="who is editing (default: settings.json)")
     r.add_argument("--look", choices=list(LOOKS), help="batch look (default: natural)")
     r.add_argument("--touch", help="Claude's per-photo touch, touch.json {rel: {bright, warmth, tint, amt, look, why}}")
     r.add_argument("--no-looks", dest="looks", action="store_false", help="only the batch look")
